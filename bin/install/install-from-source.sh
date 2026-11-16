@@ -15,13 +15,15 @@ mkdir -p "$INSTALL_DIR"
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     echo "==> Installing to ${INSTALL_DIR}/krok..."
-    cp target/release/krok.exe "$INSTALL_DIR/krok"
+    cp target/release/krok.exe "$INSTALL_DIR/krok.tmp"
+    mv -f "$INSTALL_DIR/krok.tmp" "$INSTALL_DIR/krok"
     chmod +x "$INSTALL_DIR/krok"
     echo "Done. krok installed at ${INSTALL_DIR}/krok"
     ;;
   *)
     echo "==> Installing to ${INSTALL_DIR}/krok..."
-    cp target/release/krok "$INSTALL_DIR/krok"
+    cp target/release/krok "$INSTALL_DIR/krok.tmp"
+    mv -f "$INSTALL_DIR/krok.tmp" "$INSTALL_DIR/krok"
     chmod +x "$INSTALL_DIR/krok"
     echo "Done. krok installed at ${INSTALL_DIR}/krok"
     ;;
