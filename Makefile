@@ -1,4 +1,4 @@
-.PHONY: help help-all build test lint fmt fmt-check check clean release integration-test
+.PHONY: help help-all build test lint fmt fmt-check check clean release integration-test coverage
 
 .DEFAULT_GOAL := help
 
@@ -24,6 +24,7 @@ help-all:
 	@echo "  fmt              - Auto-format"
 	@echo "  fmt-check        - Check formatting (CI)"
 	@echo "  integration-test - Run only integration tests"
+	@echo "  coverage         - Coverage report (requires cargo-llvm-cov)"
 	@echo "  clean            - Remove build artifacts"
 
 build:
@@ -52,3 +53,6 @@ release:
 
 integration-test:
 	cargo test --test cli
+
+coverage:
+	cargo llvm-cov
