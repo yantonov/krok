@@ -1,4 +1,4 @@
-.PHONY: help help-all build test lint fmt fmt-check check clean release integration-test coverage
+.PHONY: help help-all build test lint fmt fmt-check check clean release install integration-test coverage
 
 .DEFAULT_GOAL := help
 
@@ -8,6 +8,7 @@ help:
 	@echo "  check    - Lint + fmt-check + test"
 	@echo "  build    - Compile (debug)"
 	@echo "  release  - Optimized release build"
+	@echo "  install  - Build and install to ~/.local/bin"
 	@echo "  test     - Run unit + integration tests"
 	@echo ""
 	@echo "Run 'make help-all' for the full list, including internal targets."
@@ -17,6 +18,7 @@ help-all:
 	@echo "  check    - Lint + fmt-check + test"
 	@echo "  build    - Compile (debug)"
 	@echo "  release  - Optimized release build"
+	@echo "  install  - Build and install to ~/.local/bin"
 	@echo "  test     - Run unit + integration tests"
 	@echo ""
 	@echo "Internal targets (typically called via check):"
@@ -50,6 +52,9 @@ clean:
 
 release:
 	cargo build --release
+
+install:
+	bin/install/install-from-source.sh
 
 integration-test:
 	cargo test --test cli
