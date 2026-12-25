@@ -1,31 +1,31 @@
-.PHONY: help help-all build test lint fmt fmt-check check clean release install integration-test coverage
+.PHONY: build check clean coverage fmt fmt-check help help-all install integration-test lint release test
 
 .DEFAULT_GOAL := help
 
 help:
 	@echo "Usage: make [target]"
 	@echo ""
-	@echo "  check    - Lint + fmt-check + test"
 	@echo "  build    - Compile (debug)"
+	@echo "  check    - Full verification"
 	@echo "  install  - Build and install to ~/.local/bin"
 	@echo ""
 	@echo "Run 'make help-all' for the full list, including internal targets."
 
 help-all:
 	@echo "Public targets:"
-	@echo "  check    - Lint + fmt-check + test"
 	@echo "  build    - Compile (debug)"
-	@echo "  release  - Optimized release build"
+	@echo "  check    - Full verification"
 	@echo "  install  - Build and install to ~/.local/bin"
+	@echo "  release  - Optimized release build"
 	@echo "  test     - Run unit + integration tests"
 	@echo ""
 	@echo "Internal targets (typically called via check):"
-	@echo "  lint             - Run clippy (-D warnings)"
+	@echo "  clean            - Remove build artifacts"
+	@echo "  coverage         - Coverage report (requires cargo-llvm-cov)"
 	@echo "  fmt              - Auto-format"
 	@echo "  fmt-check        - Check formatting (CI)"
 	@echo "  integration-test - Run only integration tests"
-	@echo "  coverage         - Coverage report (requires cargo-llvm-cov)"
-	@echo "  clean            - Remove build artifacts"
+	@echo "  lint             - Run clippy (-D warnings)"
 
 build:
 	cargo build
