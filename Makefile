@@ -7,9 +7,7 @@ help:
 	@echo ""
 	@echo "  check    - Lint + fmt-check + test"
 	@echo "  build    - Compile (debug)"
-	@echo "  release  - Optimized release build"
 	@echo "  install  - Build and install to ~/.local/bin"
-	@echo "  test     - Run unit + integration tests"
 	@echo ""
 	@echo "Run 'make help-all' for the full list, including internal targets."
 
