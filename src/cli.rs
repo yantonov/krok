@@ -12,6 +12,8 @@ struct Cli {
     command: Commands,
 }
 
+const FORCE_HELP: &str = "Allow custom names using ASCII letters, digits, hyphens, underscores and dots. Names cannot start with a hyphen or equal '.' or '..'.";
+
 #[derive(Subcommand)]
 pub enum Commands {
     /// Add a command to a hook's job list (installs the hook if needed)
@@ -20,8 +22,7 @@ pub enum Commands {
         hook_name: String,
         /// Shell command as one string, e.g. 'cargo test'
         command: String,
-        /// Allow a custom hook name that follows the usual syntax
-        #[arg(short, long)]
+        #[arg(short, long, help = FORCE_HELP)]
         force: bool,
     },
     /// Run jobs registered for a hook
@@ -36,8 +37,7 @@ pub enum Commands {
     Recover {
         /// Name of the git hook (e.g. pre-commit)
         hook_name: String,
-        /// Allow a custom hook name that follows the usual syntax
-        #[arg(short, long)]
+        #[arg(short, long, help = FORCE_HELP)]
         force: bool,
     },
     /// Inspect or modify the krok config file

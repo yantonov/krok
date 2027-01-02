@@ -2178,6 +2178,26 @@ fn custom_hook_names_allow_letters_digits_dots_underscores_and_hyphens() {
 }
 
 #[test]
+fn force_help_explains_custom_hook_syntax() {
+    for command in ["add", "recover"] {
+        let output = Command::new(krok_bin())
+            .args([command, "--help"])
+            .output()
+            .unwrap();
+        let help = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success());
+        assert!(
+            help.contains("ASCII letters")
+                && help.contains("digits")
+                && help.contains("hyphens")
+                && help.contains("underscores")
+                && help.contains("dots"),
+            "{help}"
+        );
+    }
+}
+
+#[test]
 fn add_accepts_unknown_hook_name_with_force() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();
