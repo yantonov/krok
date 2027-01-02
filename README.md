@@ -104,7 +104,7 @@ A new command is appended to the named hook’s job list after the [wrapper chec
 - Registering the same command again succeeds without adding a duplicate job. A different command that derives the same key gets a numbered key.
 - Both `add` and `recover` refuse to modify a hook that is a symlink, even if its target is missing. Resolve the symlink manually before retrying.
 - If a non-krok hook script already exists at `.git/hooks/<hook-name>`, it is preserved at `.git/krok/<hook-name>/existing` and registered as the first job so it continues to run. If the backup path is already occupied, both `add` and `recover` stop and identify the two files. Resolve the conflict manually before retrying.
-- krok always installs to `.git/hooks/<hook-name>` to avoid writing into tracked directories. **If `core.hooksPath` points elsewhere, Git will skip the krok wrapper** unless a hook there invokes it. Check the setting with `git config --get core.hooksPath`.
+- krok always installs to `.git/hooks/<hook-name>` to avoid writing into tracked directories. **If `core.hooksPath` points elsewhere, Git will skip the krok wrapper** unless a hook there invokes it. `add` and `recover` warn on stderr when the directories differ. Check the setting with `git config --get core.hooksPath`.
 
 **Examples:**
 

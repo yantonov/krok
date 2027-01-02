@@ -10,10 +10,10 @@ pub struct Repository {
     /// rather than in the one of the worktree it was written from, because the
     /// hooks it drives are shared too.
     pub git_dir: PathBuf,
-    /// Always `<git_dir>/hooks`. `core.hooksPath` is not consulted: krok owns
-    /// this directory, and it is never one under version control, unlike a
-    /// path something else pointed `core.hooksPath` at (Husky's `.husky`, say).
+    /// Installation always stays under the common Git directory.
     pub hooks_dir: PathBuf,
+    /// Where Git looks for hooks, taking core.hooksPath into account.
+    pub git_hooks_dir: PathBuf,
     /// Whether `start` was the top level itself.
     pub at_root: bool,
 }
@@ -28,6 +28,8 @@ pub fn discover(start: &Path) -> Result<Repository> {
             "rev-parse",
             "--show-toplevel",
             "--git-common-dir",
+            "--git-path",
+            "hooks",
             "--show-prefix",
         ])
         .current_dir(start)
@@ -53,6 +55,7 @@ pub fn discover(start: &Path) -> Result<Repository> {
 
     let root = next("repository root")?;
     let git_dir = next("git directory")?;
+    let git_hooks_dir = next("active hooks directory")?;
     // Empty at the top level, and the last line, so git leaves nothing to read.
     let prefix = answers.next().unwrap_or_default();
 
@@ -63,6 +66,7 @@ pub fn discover(start: &Path) -> Result<Repository> {
         root: absolute(start, &root),
         git_dir,
         hooks_dir,
+        git_hooks_dir: absolute(start, &git_hooks_dir),
         at_root: prefix.is_empty(),
     })
 }

@@ -28,7 +28,16 @@ pub fn ensure_installed(
 ) -> Result<Outcome> {
     fs::create_dir_all(&repo.hooks_dir).context("failed to create hooks directory")?;
     let hook = repo.hooks_dir.join(hook_name);
-    let outcome = match wrapper_status(&hook, hook_name)? {
+    let status = wrapper_status(&hook, hook_name)?;
+    if repo.git_hooks_dir != repo.hooks_dir
+        && repo.git_hooks_dir.canonicalize().ok() != repo.hooks_dir.canonicalize().ok()
+    {
+        logger.error(&format!(
+            "warning: core.hooksPath points to '{}'. Git will skip '{}' unless the active hook invokes it.",
+            repo.git_hooks_dir.display(), hook.display()
+        ));
+    }
+    let outcome = match status {
         WrapperStatus::Aligned => {
             let restored = set_executable(&hook)?;
             if changed {

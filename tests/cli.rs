@@ -1004,6 +1004,44 @@ fn add_inside_a_submodule_reaches_the_git_directory_of_the_module() {
 // krok owns .git/hooks unconditionally. Writing the wrapper wherever
 // core.hooksPath points instead would mean writing into a directory something
 // else - Husky, say - may have put under version control.
+
+#[test]
+fn add_and_recover_warn_only_when_git_uses_another_hooks_directory() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path();
+    git_init(repo);
+    let sub = repo.join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    for path in ["custom-hooks", ".git/hooks"] {
+        git(repo, &["config", "core.hooksPath", path]);
+        for args in [
+            &["add", "pre-commit", "true"][..],
+            &["recover", "pre-commit"],
+        ] {
+            let output = Command::new(krok_bin())
+                .args(args)
+                .current_dir(&sub)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(
+                stderr.contains("core.hooksPath"),
+                path == "custom-hooks",
+                "{stderr}"
+            );
+            if path == "custom-hooks" {
+                assert!(
+                    stderr.contains(path) && stderr.contains("pre-commit"),
+                    "{stderr}"
+                );
+            }
+        }
+    }
+    assert!(repo.join(".git/hooks/pre-commit").exists());
+    assert!(!repo.join("custom-hooks").exists());
+}
+
 #[test]
 fn add_ignores_core_hooks_path() {
     let tmp = TempDir::new().expect("tempdir");
