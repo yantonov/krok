@@ -1082,9 +1082,9 @@ fn recover_replaces_drifted_krok_wrapper() {
     run_krok(repo, &["add", "pre-commit", "echo hi"]);
     let wrapper = repo.join(".git").join("hooks").join("pre-commit");
 
-    // Drift: still contains the krok marker, but the rest of the content differs.
+    // Earlier wrappers used bash instead of sh.
     let drifted =
-        "#!/usr/bin/env bash\n# git hook manager wrapper (old)\nexec krok run pre-commit \"$@\"\n";
+        "#!/usr/bin/env bash\n# git hook manager wrapper\nexec krok run pre-commit \"$@\"\n";
     std::fs::write(&wrapper, drifted).expect("write drifted wrapper");
 
     let output = Command::new(krok_bin())
@@ -1194,6 +1194,20 @@ fn add_and_recover_refuse_to_overwrite_a_preserved_hook() {
         assert_eq!(fs::read(&hook).expect("read hook"), b"echo replacement");
         assert_eq!(fs::read(&config).expect("read config"), before);
     }
+}
+
+#[test]
+fn add_preserves_a_hook_with_extra_text_on_the_marker_line() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+    let foreign = b"#!/bin/sh\n# git hook manager wrapper notes for maintainers\necho original\n";
+    std::fs::write(repo.join(".git/hooks/pre-commit"), foreign).expect("write hook");
+
+    run_krok(repo, &["add", "pre-commit", "echo hi"]);
+
+    let saved = std::fs::read(repo.join(".git/krok/pre-commit/existing")).expect("read backup");
+    assert_eq!(saved, foreign);
 }
 
 #[test]

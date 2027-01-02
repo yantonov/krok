@@ -44,13 +44,12 @@ pub fn wrapper_status(hook_path: &Path, hook_name: &str) -> Result<WrapperStatus
         return Ok(WrapperStatus::Aligned);
     }
 
-    // Older wrappers can have a different shebang and a suffix on the marker line.
-    let mut lines = content.split(|&byte| byte == b'\n');
-    if content.starts_with(b"#!")
-        && lines
-            .nth(1)
-            .is_some_and(|line| line.starts_with(format!("# {KROK_MARKER}").as_bytes()))
-    {
+    let marker = format!("# {KROK_MARKER}");
+    let second_line = content
+        .split(|&byte| byte == b'\n')
+        .nth(1)
+        .map(|line| line.strip_suffix(b"\r").unwrap_or(line));
+    if content.starts_with(b"#!") && second_line == Some(marker.as_bytes()) {
         Ok(WrapperStatus::DriftedKrok)
     } else {
         Ok(WrapperStatus::DriftedForeign)
@@ -236,7 +235,7 @@ mod tests {
 
         fs::write(
             &path,
-            format!("#!/bin/sh\n# {KROK_MARKER}\nsomething else\n"),
+            format!("#!/bin/sh\r\n# {KROK_MARKER}\r\nsomething else\r\n"),
         )
         .expect("write");
         assert!(matches!(
