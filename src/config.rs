@@ -19,6 +19,20 @@ pub fn config_path(git_dir: &Path) -> std::path::PathBuf {
     git_dir.join("krok-config.yml")
 }
 
+// The config is replaced by rename. Keep the lock file in place so every
+// writer, including one already waiting, locks the same file.
+pub fn open_config_lock(git_dir: &Path) -> Result<fd_lock::RwLock<std::fs::File>> {
+    let path = git_dir.join("krok-config.lock");
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .with_context(|| format!("failed to open {}", path.display()))?;
+    Ok(fd_lock::RwLock::new(file))
+}
+
 pub fn load_config(git_dir: &Path) -> Result<Config> {
     let path = config_path(git_dir);
     if !path.exists() {

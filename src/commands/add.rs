@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 
 use crate::commands::install::ensure_installed;
-use crate::config::{Job, load_config, save_config};
+use crate::config::{Job, load_config, open_config_lock, save_config};
 use crate::git;
 use crate::hooks;
 use crate::logger::Logger;
@@ -15,6 +15,8 @@ pub fn run(logger: &dyn Logger, hook_name: &str, args: &[String], force: bool) -
 
     let cwd = std::env::current_dir().context("failed to get current directory")?;
     let repo = git::discover(&cwd)?;
+    let mut lock = open_config_lock(&repo.git_dir)?;
+    let _guard = lock.write().context("failed to lock krok config")?;
 
     ensure_installed(logger, &repo, hook_name)?;
 

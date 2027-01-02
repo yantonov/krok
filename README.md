@@ -31,6 +31,8 @@ Subsequent `krok add` calls for the same hook just append to the job list — th
 
 Jobs are stored in `.git/krok-config.yml`, which you can inspect or edit directly.
 
+Concurrent `add` and `recover` commands wait for each other, including across linked worktrees. They use an OS lock on `.git/krok-config.lock`. The file stays in place after the process exits and the OS releases the lock. Avoid editing the config manually while either command is running.
+
 ---
 
 ## Installation

@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, bail};
 
-use crate::config::{load_config, save_config};
+use crate::config::{load_config, open_config_lock, save_config};
 use crate::git;
 use crate::hooks;
 use crate::logger::Logger;
@@ -13,6 +13,8 @@ pub fn run(logger: &dyn Logger, hook_name: &str, force: bool) -> Result<()> {
 
     let cwd = std::env::current_dir().context("failed to get current directory")?;
     let repo = git::discover(&cwd)?;
+    let mut lock = open_config_lock(&repo.git_dir)?;
+    let _guard = lock.write().context("failed to lock krok config")?;
 
     let mut config = load_config(&repo.git_dir)?;
     if !config.hooks.contains_key(hook_name) {

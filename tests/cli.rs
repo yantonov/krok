@@ -1091,6 +1091,38 @@ fn recover_preserves_hook_mentioning_marker_outside_header() {
 }
 
 #[test]
+fn concurrent_adds_keep_every_job() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+    let commands: Vec<_> = (0..16).map(|i| format!("echo {i}")).collect();
+    let children: Vec<_> = commands
+        .iter()
+        .map(|cmd| {
+            Command::new(krok_bin())
+                .args(["add", "pre-commit", cmd])
+                .current_dir(repo)
+                .spawn()
+                .expect("start krok add")
+        })
+        .collect();
+    for mut child in children {
+        assert!(child.wait().expect("wait for krok add").success());
+    }
+
+    let config = std::fs::read_to_string(repo.join(".git/krok-config.yml")).expect("read config");
+    let value: yaml_serde::Value = yaml_serde::from_str(&config).expect("parse yaml");
+    let jobs = value["hooks"]["pre-commit"].as_sequence().expect("jobs");
+    assert_eq!(jobs.len(), commands.len(), "{config}");
+    for cmd in commands {
+        assert!(
+            jobs.iter().any(|job| job["cmd"].as_str() == Some(&cmd)),
+            "{config}"
+        );
+    }
+}
+
+#[test]
 fn add_runs_the_preserved_hook_first() {
     check_preserved_hook_order(
         &["add", "pre-commit", "echo new >> order"],
