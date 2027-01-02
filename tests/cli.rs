@@ -1980,6 +1980,41 @@ fn config_edit_passes_the_literal_config_path_after_editor_options() {
 }
 
 #[test]
+fn unknown_config_fields_stop_execution_and_rewrites() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path();
+    git_init(repo);
+    let path = repo.join(".git/krok-config.yml");
+    let base = "hooks:\n  pre-commit:\n  - key: check\n    cmd: echo ran > marker\n";
+    for (field, extra) in [("other", "other: 1\n"), ("enabled", "    enabled: false\n")] {
+        let config = format!("{base}{extra}");
+        std::fs::write(&path, &config).unwrap();
+        for args in [
+            &["run", "pre-commit"][..],
+            &["add", "pre-commit", "true"],
+            &["recover", "pre-commit"],
+            &["config", "edit"],
+        ] {
+            let output = Command::new(krok_bin())
+                .args(args)
+                .current_dir(repo)
+                .env("GIT_EDITOR", "true")
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success(), "{args:?} accepted {field}");
+            assert!(
+                stderr.contains("unknown field") && stderr.contains(field),
+                "{stderr}"
+            );
+        }
+        assert!(!repo.join("marker").exists());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), config);
+        run_krok(repo, &["config", "show"]);
+    }
+}
+
+#[test]
 fn config_edit_reports_invalid_yaml_and_keeps_the_edit() {
     let tmp = TempDir::new().unwrap();
     let repo = tmp.path();

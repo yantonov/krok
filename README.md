@@ -193,7 +193,9 @@ hooks:
 | `key` | Unique identifier within the hook |
 | `cmd` | Shell command passed to `sh -c` |
 
-You can edit this file directly to reorder jobs, change commands, or remove entries.
+Only `hooks` is allowed at the top level. Each job accepts only `key` and `cmd`. Earlier versions silently ignored extra fields. Remove them with `krok config edit` before running jobs or updating hooks. You can still inspect an invalid file with `krok config show`.
+
+You can edit this file directly to reorder jobs, change commands, or remove entries. When `add` or `recover` rewrites the config, it drops YAML comments and may change formatting and the order of hook names. The order of jobs within each hook is preserved.
 
 Three variables are exported to every job:
 
