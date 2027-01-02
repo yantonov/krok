@@ -4,7 +4,7 @@ use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize, Default, Clone, PartialEq, Eq)]
@@ -34,6 +34,19 @@ pub fn open_config_lock(git_dir: &Path) -> Result<fd_lock::RwLock<std::fs::File>
         .open(&path)
         .with_context(|| format!("failed to open {}", path.display()))?;
     Ok(fd_lock::RwLock::new(file))
+}
+
+pub fn reject_config_symlink(git_dir: &Path) -> Result<()> {
+    let path = config_path(git_dir);
+    match std::fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.is_symlink() => bail!(
+            "refusing to modify config '{}' because it is a symlink. Resolve the symlink manually before retrying.",
+            path.display()
+        ),
+        Ok(_) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err).with_context(|| format!("failed to inspect {}", path.display())),
+    }
 }
 
 pub fn load_config(git_dir: &Path) -> Result<Config> {

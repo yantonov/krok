@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 
 use crate::commands::install::{Outcome, ensure_installed};
-use crate::config::{ConfigFile, open_config_lock};
+use crate::config::{ConfigFile, open_config_lock, reject_config_symlink};
 use crate::git;
 use crate::hooks;
 use crate::logger::Logger;
@@ -13,6 +13,7 @@ pub fn run(logger: &dyn Logger, hook_name: &str, force: bool) -> Result<()> {
     let repo = git::discover(&cwd)?;
     let mut lock = open_config_lock(&repo.git_dir)?;
     let _guard = lock.write().context("failed to lock krok config")?;
+    reject_config_symlink(&repo.git_dir)?;
 
     let file = ConfigFile::load(&repo.git_dir)?;
     if !file.config.hooks.contains_key(hook_name) {

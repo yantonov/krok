@@ -1688,6 +1688,77 @@ fn config_must_run_from_repo_root() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn config_writers_refuse_valid_and_dangling_symlinks() {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    for dangling in [false, true] {
+        let tmp = TempDir::new().unwrap();
+        let repo = tmp.path();
+        git_init(repo);
+        let config = repo.join(".git/krok-config.yml");
+        let target = repo.join("shared.yml");
+        let hook = repo.join(".git/hooks/pre-commit");
+        write_script(&hook, "echo original");
+        let original = fs::read(&hook).unwrap();
+        let content = "hooks:\n  pre-commit:\n  - key: check\n    cmd: echo hi\n";
+        if !dangling {
+            fs::write(&target, content).unwrap();
+        }
+        symlink(&target, &config).unwrap();
+
+        for args in [
+            &["add", "pre-commit", "true"][..],
+            &["recover", "pre-commit"],
+            &["config", "edit"],
+        ] {
+            let output = Command::new(krok_bin())
+                .args(args)
+                .current_dir(repo)
+                .env("GIT_EDITOR", "touch editor-ran")
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success(), "{args:?} succeeded");
+            assert!(
+                stderr.contains("symlink") && stderr.contains("krok-config.yml"),
+                "{args:?}: {stderr}"
+            );
+            assert_eq!(fs::read_link(&config).unwrap(), target);
+            assert_eq!(fs::read(&hook).unwrap(), original);
+            assert!(!repo.join("editor-ran").exists());
+            assert!(!repo.join(".git/krok/pre-commit/existing").exists());
+            if dangling {
+                assert!(!target.exists());
+            } else {
+                assert_eq!(fs::read_to_string(&target).unwrap(), content);
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn read_only_commands_follow_a_config_symlink() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path();
+    git_init(repo);
+    let target = repo.join("shared.yml");
+    std::fs::write(
+        &target,
+        "hooks:\n  pre-commit:\n  - key: check\n    cmd: echo ran > marker\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(target, repo.join(".git/krok-config.yml")).unwrap();
+
+    run_krok(repo, &["config", "show"]);
+    run_krok(repo, &["config", "path"]);
+    run_krok(repo, &["run", "pre-commit"]);
+    assert!(repo.join("marker").exists());
+}
+
 #[test]
 fn config_path_prints_config_path() {
     let tmp = TempDir::new().expect("tempdir");

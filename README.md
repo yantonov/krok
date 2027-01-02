@@ -31,6 +31,8 @@ Each `krok add` checks the wrapper before registering the command. It can restor
 
 Jobs are stored in `.git/krok-config.yml`, which you can inspect or edit directly. Throughout this guide, `.git` stands for the common Git directory reported by `git rev-parse --git-common-dir`. Linked worktrees share the same config and wrappers. A submodule has its own config and wrappers, even when its `.git` is a file pointing elsewhere.
 
+If `.git/krok-config.yml` is a symlink, `add`, `recover` and `config edit` refuse to proceed, even if the target is missing. Resolve the symlink manually before retrying. With a valid symlink, `config show` and `run` read the target, and `config path` prints the path to the symlink.
+
 Concurrent `add`, `recover` and `config edit` commands wait for each other, including across linked worktrees. They use an OS lock on `.git/krok-config.lock`. The file stays in place after the process exits and the OS releases the lock. Avoid editing the config manually while any of these commands is running.
 
 ---
