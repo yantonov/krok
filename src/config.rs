@@ -23,6 +23,7 @@ pub struct Job {
 impl Config {
     fn validate(&self) -> Result<()> {
         for (hook, jobs) in &self.hooks {
+            crate::hooks::ensure_valid_syntax(hook)?;
             let mut keys = HashSet::new();
             for job in jobs {
                 if job.cmd.trim().is_empty() {

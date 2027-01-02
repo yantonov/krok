@@ -2048,6 +2048,14 @@ fn config_rejects_empty_and_whitespace_only_commands() {
 }
 
 #[test]
+fn config_rejects_invalid_hook_names_even_without_jobs() {
+    for name in ["bad hook", "../hooks", "-invalid", ""] {
+        let config = format!("hooks:\n  '{name}': []\n");
+        assert_invalid_config(&config, &["invalid hook name", &format!("{name:?}")]);
+    }
+}
+
+#[test]
 fn config_edit_reports_invalid_yaml_and_keeps_the_edit() {
     let tmp = TempDir::new().unwrap();
     let repo = tmp.path();
