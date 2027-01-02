@@ -1,6 +1,6 @@
 # krok — Git Hook Manager
 
-`krok` is a lightweight command-line tool that lets you attach multiple commands to any git hook without maintaining shell scripts. Install it once per hook, register jobs with a single command, and `krok` runs them sequentially every time the hook fires.
+`krok` lets you attach multiple commands to a Git hook without maintaining shell scripts. It requires a working tree. Bare repositories are unsupported.
 
 ## Table of Contents
 
@@ -25,11 +25,11 @@
 
 ## How it works
 
-The first time you run `krok add <hook-name> <cmd>`, krok writes a small sh wrapper to `.git/hooks/<hook-name>`. When git fires the hook, the wrapper invokes `krok run <hook-name> "$@"`, which executes every job registered for that hook in order.
+The first time you run `krok add <hook-name> <command>`, krok installs a small shell wrapper at `.git/hooks/<hook-name>`. When Git invokes the wrapper, it calls `krok run <hook-name> "$@"` to run the registered jobs in order.
 
-Subsequent `krok add` calls for the same hook just append to the job list — the wrapper is only installed once.
+Each `krok add` checks the wrapper before registering the command. It can restore a missing or outdated wrapper, repair execute permissions on Unix, or preserve a replacement script. This check also runs when the command is already registered.
 
-Jobs are stored in `.git/krok-config.yml`, which you can inspect or edit directly.
+Jobs are stored in `.git/krok-config.yml`, which you can inspect or edit directly. Throughout this guide, `.git` stands for the common Git directory reported by `git rev-parse --git-common-dir`. Linked worktrees share the same config and wrappers. A submodule has its own config and wrappers, even when its `.git` is a file pointing elsewhere.
 
 Concurrent `add` and `recover` commands wait for each other, including across linked worktrees. They use an OS lock on `.git/krok-config.lock`. The file stays in place after the process exits and the OS releases the lock. Avoid editing the config manually while either command is running.
 
@@ -94,14 +94,14 @@ krok add [--force|-f] <hook-name> <command>
 
 Pass the entire shell command as one non-empty string. If you previously used `krok add pre-commit cargo test`, change it to `krok add pre-commit 'cargo test'`. Existing configurations need no changes.
 
-Appends a new job to the named hook's job list. On the first `add` for a hook, krok also installs the wrapper script at `.git/hooks/<hook-name>`; subsequent calls only update `.git/krok-config.yml`.
+A new command is appended to the named hook’s job list after the [wrapper check](#how-it-works).
 
 - `<hook-name>` is validated against the list of built-in git hook names from [`githooks(5)`](https://git-scm.com/docs/githooks). Pass `--force` (`-f`) to skip the check — useful when working with a git fork or with a hook newer than the krok release you have installed.
 - The job key is derived from the command by joining runs of ASCII letters and digits with `-`. The key `existing-hook` is reserved for preserved hooks, so a command such as `./existing-hook` gets `existing-hook-2`.
-- Registering a command already registered for that hook changes nothing: krok says so, leaves the config as it is, and succeeds, so a script that bootstraps a checkout can be re-run. A different command that happens to derive the same key is numbered rather than refused.
+- Registering the same command again succeeds without adding a duplicate job. A different command that derives the same key gets a numbered key.
 - Both `add` and `recover` refuse to modify a hook that is a symlink, even if its target is missing. Resolve the symlink manually before retrying.
 - If a non-krok hook script already exists at `.git/hooks/<hook-name>`, it is preserved at `.git/krok/<hook-name>/existing` and registered as the first job so it continues to run. If the backup path is already occupied, both `add` and `recover` stop and identify the two files. Resolve the conflict manually before retrying.
-- krok always installs to `.git/hooks/<hook-name>`, ignoring `core.hooksPath` even if something else has set it. Following that setting would mean writing into whatever directory it names — which may be a tracked, version-controlled path (Husky's `.husky`, say) — as a side effect of a local `krok add`.
+- krok always installs to `.git/hooks/<hook-name>` to avoid writing into tracked directories. **If `core.hooksPath` points elsewhere, Git will skip the krok wrapper** unless a hook there invokes it. Check the setting with `git config --get core.hooksPath`.
 
 **Examples:**
 
@@ -129,7 +129,7 @@ krok recover [--force|-f] <hook-name>
 
 Restores the wrapper script at `.git/hooks/<hook-name>` when it has drifted from what `krok` expects. `<hook-name>` is validated the same way as in [`add`](#add); use `--force` (`-f`) to skip the check. Use this after another tool overwrites the hook, after you upgrade `krok` and want to bring the wrapper in sync, or after the file has been deleted.
 
-The hook must already have a config entry (i.e. you must have previously run `krok add <hook-name> ...`); otherwise `recover` errors out. Behavior based on the current state of the wrapper file:
+The hook must have an entry in the config. If the hook is a symlink or preserving a replacement would overwrite a backup, `recover` stops and asks you to resolve the conflict. Otherwise, the action depends on the wrapper file.
 
 | Current state | Action | Message |
 |---|---|---|
@@ -137,7 +137,7 @@ The hook must already have a config entry (i.e. you must have previously run `kr
 | Matches the canonical wrapper and is executable | nothing | `hook '<name>' is up to date` |
 | File missing | write the wrapper | `wrote wrapper for '<name>'` |
 | Older / modified krok wrapper | overwrite | `replaced outdated krok wrapper for '<name>'` |
-| A foreign (non-krok) script | preserve it to `.git/krok/<hook>/existing` and register as a job, then write the wrapper | `preserved foreign hook and wrote krok wrapper for '<name>'` |
+| A foreign (non-krok) script | preserve it to `.git/krok/<hook>/existing` and register as the first job, then write the wrapper | `preserved foreign hook and wrote krok wrapper for '<name>'` |
 
 ### config show
 
@@ -207,7 +207,7 @@ The arguments reach the job as positional parameters, so it can read them indivi
 
 For `pre-push`, `pre-receive`, `post-receive`, `reference-transaction` and `post-rewrite` with multiple jobs, krok buffers Git’s standard input in memory and sends the full input to each job. Single jobs, terminal input and other hooks (including `proc-receive`) use inherited standard input.
 
-Each job starts at the repository root, the directory git fires hooks from, whichever directory `krok run` was invoked from. Output from each job is forwarded directly to the terminal.
+Each job starts at the root of the current working tree, even when you invoke `krok run` from a subdirectory. Jobs inherit standard output and standard error from krok.
 
 ---
 
@@ -219,7 +219,7 @@ Jobs run **sequentially**. If any job exits with a non-zero code, `krok` stops i
 [krok] hook 'pre-commit' failed at job 'cargo-test' (cmd: cargo test)
 ```
 
-The hook itself exits with the same non-zero code, which causes git to abort the operation.
+The wrapper returns the failed job’s exit code. Git decides what happens next. A failing `pre-commit` stops the commit, while `post-commit` runs after the commit is complete and cannot undo it. See [githooks(5)](https://git-scm.com/docs/githooks) for each hook’s behavior.
 
 ---
 
