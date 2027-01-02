@@ -1,4 +1,4 @@
-.PHONY: build check clean coverage fmt fmt-check help help-all install integration-test lint release test
+.PHONY: build check clean coverage fmt fmt-check help help-all install integration-test lint outdated outdated-all release test
 
 .DEFAULT_GOAL := help
 
@@ -26,6 +26,8 @@ help-all:
 	@echo "  fmt-check        - Check formatting (CI)"
 	@echo "  integration-test - Run only integration tests"
 	@echo "  lint             - Run clippy (-D warnings)"
+	@echo "  outdated         - List outdated direct dependencies (requires cargo-outdated)"
+	@echo "  outdated-all     - List outdated dependencies, including transitive (requires cargo-outdated)"
 
 build:
 	cargo build
@@ -59,3 +61,9 @@ integration-test:
 
 coverage:
 	cargo llvm-cov
+
+outdated:
+	cargo outdated -R
+
+outdated-all:
+	cargo outdated
