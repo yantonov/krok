@@ -979,6 +979,44 @@ fn add_and_recover_refuse_symlink_hooks() {
 }
 
 #[test]
+fn add_and_recover_refuse_to_overwrite_a_preserved_hook() {
+    use std::fs;
+
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+    let hook = repo.join(".git/hooks/pre-commit");
+    let saved = repo.join(".git/krok/pre-commit/existing");
+    let config = repo.join(".git/krok-config.yml");
+    fs::write(&hook, "echo original").expect("write original hook");
+    run_krok(repo, &["add", "pre-commit", "echo old"]);
+    let before = fs::read(&config).expect("read config");
+    fs::write(&hook, "echo replacement").expect("replace wrapper");
+
+    for args in [
+        &["add", "pre-commit", "echo new"][..],
+        &["recover", "pre-commit"],
+    ] {
+        let output = Command::new(krok_bin())
+            .args(args)
+            .current_dir(repo)
+            .output()
+            .expect("run krok");
+        assert!(!output.status.success(), "{args:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr).replace('\\', "/");
+        assert!(
+            stderr.contains("refusing to overwrite")
+                && stderr.contains(".git/hooks/pre-commit")
+                && stderr.contains(".git/krok/pre-commit/existing"),
+            "{stderr}"
+        );
+        assert_eq!(fs::read(&saved).expect("read backup"), b"echo original");
+        assert_eq!(fs::read(&hook).expect("read hook"), b"echo replacement");
+        assert_eq!(fs::read(&config).expect("read config"), before);
+    }
+}
+
+#[test]
 fn add_preserves_non_utf8_hook() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();

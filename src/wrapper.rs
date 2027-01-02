@@ -123,7 +123,27 @@ pub fn preserve_foreign_hook(
     fs::create_dir_all(saved_dir)
         .with_context(|| format!("failed to create {}", saved_dir.display()))?;
 
-    fs::copy(hook_path, &saved_path)
+    let mut source = fs::File::open(hook_path)
+        .with_context(|| format!("failed to open hook at {}", hook_path.display()))?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(source.metadata()?.permissions().mode() & 0o777);
+    }
+    let mut saved = match options.open(&saved_path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => bail!(
+            "refusing to overwrite preserved hook '{}' with '{}'. Resolve the conflict manually before retrying.",
+            saved_path.display(),
+            hook_path.display()
+        ),
+        Err(err) => {
+            return Err(err).with_context(|| format!("failed to create {}", saved_path.display()));
+        }
+    };
+    std::io::copy(&mut source, &mut saved)
         .with_context(|| format!("failed to copy existing hook to {}", saved_path.display()))?;
     set_executable(&saved_path)?;
 
