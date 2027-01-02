@@ -50,6 +50,8 @@ pub fn run(logger: &dyn Logger, hook_name: &str, hook_args: &[String]) -> Result
 
         let cmd = legacy_preserved_cmd(job, &repo.hooks_dir).unwrap_or_else(|| job.cmd.clone());
 
+        // A YAML literal block can end in a newline, making "$@" a separate command.
+        let cmd = cmd.trim_end_matches(['\r', '\n']);
         let script = format!("{cmd} \"$@\"");
 
         let mut command = shell_command(shell, &script, hook_name, hook_args);

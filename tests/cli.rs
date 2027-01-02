@@ -226,6 +226,47 @@ fn run_fails_when_any_job_fails() {
 }
 
 #[test]
+fn yaml_command_with_trailing_newline_stops_the_hook_on_failure() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+    std::fs::write(
+        repo.join(".git/krok-config.yml"),
+        "hooks:
+  pre-commit:
+  - key: check
+    cmd: |
+      sh -c 'exit 17'
+  - key: after
+    cmd: echo ran > after.txt
+",
+    )
+    .expect("write config");
+
+    let output = Command::new(krok_bin())
+        .args(["run", "pre-commit"])
+        .current_dir(repo)
+        .output()
+        .expect("run hook");
+    assert_eq!(output.status.code(), Some(17));
+    assert!(!repo.join("after.txt").exists());
+}
+
+#[test]
+fn trailing_newlines_keep_hook_arguments_on_the_command() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+    run_krok(
+        repo,
+        &["add", "commit-msg", "printf '[%s]' > captured\r\n\r\n"],
+    );
+    run_krok(repo, &["run", "commit-msg", "message file"]);
+    let captured = std::fs::read_to_string(repo.join("captured")).expect("read argument");
+    assert_eq!(captured, "[message file]");
+}
+
+#[test]
 fn add_appends_multiple_jobs_to_same_hook() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();
