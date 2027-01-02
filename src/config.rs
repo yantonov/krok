@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -91,16 +92,25 @@ fn save_config_bytes(git_dir: &Path, content: &[u8]) -> Result<()> {
         std::process::id()
     ));
 
-    std::fs::write(&temporary, content)
-        .with_context(|| format!("failed to write config at {}", temporary.display()))?;
+    let mut file = std::fs::File::create_new(&temporary).with_context(|| {
+        format!(
+            "failed to create temporary config at {}",
+            temporary.display()
+        )
+    })?;
+    let written = file.write_all(content);
+    drop(file);
 
-    if let Err(error) = std::fs::rename(&temporary, &path) {
+    let result = written
+        .with_context(|| format!("failed to write config at {}", temporary.display()))
+        .and_then(|_| {
+            std::fs::rename(&temporary, &path)
+                .with_context(|| format!("failed to replace config at {}", path.display()))
+        });
+    if result.is_err() {
         let _ = std::fs::remove_file(&temporary);
-        return Err(error)
-            .with_context(|| format!("failed to replace config at {}", path.display()));
     }
-
-    Ok(())
+    result
 }
 
 #[cfg(test)]
@@ -135,6 +145,43 @@ mod tests {
         save_config(tmp.path(), &one_job("first")).expect("save");
         save_config(tmp.path(), &one_job("second")).expect("save again");
         assert_eq!(load_config(tmp.path()).expect("load"), one_job("second"));
+    }
+
+    #[test]
+    fn saving_refuses_an_existing_temporary_file() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp
+            .path()
+            .join(format!("krok-config.yml.{}.tmp", std::process::id()));
+        std::fs::write(&path, "unrelated").unwrap();
+        assert!(save_config(tmp.path(), &one_job("true")).is_err());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "unrelated");
+        assert!(!config_path(tmp.path()).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_refuses_a_temporary_symlink() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp
+            .path()
+            .join(format!("krok-config.yml.{}.tmp", std::process::id()));
+        let target = tmp.path().join("unrelated");
+        std::fs::write(&target, "original").unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        assert!(save_config(tmp.path(), &one_job("true")).is_err());
+        assert_eq!(std::fs::read_link(path).unwrap(), target);
+        assert_eq!(std::fs::read_to_string(target).unwrap(), "original");
+    }
+
+    #[test]
+    fn failed_config_rename_removes_the_temporary_file() {
+        let tmp = TempDir::new().unwrap();
+        let path = config_path(tmp.path());
+        std::fs::create_dir(&path).unwrap();
+        assert!(save_config(tmp.path(), &one_job("true")).is_err());
+        assert!(path.is_dir());
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 1);
     }
 
     #[test]

@@ -1330,6 +1330,37 @@ fn recover_preserves_hook_mentioning_marker_outside_header() {
     assert_eq!(saved, foreign);
 }
 
+#[cfg(unix)]
+#[test]
+fn failed_config_write_leaves_no_partial_file() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path();
+    git_init(repo);
+    run_krok(repo, &["add", "pre-commit", "true"]);
+    let config = repo.join(".git/krok-config.yml");
+    let before = std::fs::read(&config).unwrap();
+
+    // Limit only the child and let write return an error instead of killing it.
+    let output = Command::new("sh")
+        .args(["-c", r#"trap '' XFSZ && ulimit -f 1 && exec "$@""#, "sh"])
+        .arg(krok_bin())
+        .args(["add", "pre-commit", &"x".repeat(4096)])
+        .current_dir(repo)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("failed to write config"), "{stderr}");
+    assert_eq!(std::fs::read(config).unwrap(), before);
+    assert!(!std::fs::read_dir(repo.join(".git")).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .path()
+            .extension()
+            .is_some_and(|ext| ext == "tmp")
+    }));
+}
+
 #[test]
 fn concurrent_adds_keep_every_job() {
     let tmp = TempDir::new().expect("tempdir");
