@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 
 use crate::commands::install::ensure_installed;
-use crate::config::{Job, load_config, open_config_lock, save_config};
+use crate::config::{Job, load_config, open_config_lock};
 use crate::git;
 use crate::hooks;
 use crate::logger::Logger;
@@ -19,8 +19,6 @@ pub fn run(logger: &dyn Logger, hook_name: &str, cmd: &str, force: bool) -> Resu
     let mut lock = open_config_lock(&repo.git_dir)?;
     let _guard = lock.write().context("failed to lock krok config")?;
 
-    ensure_installed(logger, &repo, hook_name)?;
-
     let mut config = load_config(&repo.git_dir)?;
     let jobs = config.hooks.entry(hook_name.to_string()).or_default();
 
@@ -29,12 +27,13 @@ pub fn run(logger: &dyn Logger, hook_name: &str, cmd: &str, force: bool) -> Resu
     // asked for, so there is nothing to add and nothing to complain about.
     // Refusing failed those scripts, which run under `set -e`, and in a
     // workspace of several repositories took the ones not reached yet with them.
-    // The wrapper was seen to either way: ensure_installed ran above.
     if let Some(existing) = jobs.iter().find(|j| j.cmd == cmd) {
-        logger.info(&format!(
+        let message = format!(
             "'{}' is already registered for hook '{}', as '{}'",
             cmd, hook_name, existing.key
-        ));
+        );
+        ensure_installed(logger, &repo, hook_name, config, false)?;
+        logger.info(&message);
         return Ok(());
     }
 
@@ -44,7 +43,7 @@ pub fn run(logger: &dyn Logger, hook_name: &str, cmd: &str, force: bool) -> Resu
         key: key.clone(),
         cmd: cmd.to_string(),
     });
-    save_config(&repo.git_dir, &config)?;
+    ensure_installed(logger, &repo, hook_name, config, true)?;
 
     logger.debug(&format!("added job '{}' to hook '{}'", key, hook_name));
     logger.debug(&format!("  cmd: {}", cmd));

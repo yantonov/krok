@@ -1,12 +1,11 @@
 use anyhow::{Context, Result, bail};
 
-use crate::config::{load_config, open_config_lock, save_config};
+use crate::commands::install::preserve_and_save;
+use crate::config::{load_config, open_config_lock};
 use crate::git;
 use crate::hooks;
 use crate::logger::Logger;
-use crate::wrapper::{
-    WrapperStatus, preserve_foreign_hook, set_executable, wrapper_status, write_wrapper,
-};
+use crate::wrapper::{WrapperStatus, set_executable, wrapper_status, write_wrapper};
 
 pub fn run(logger: &dyn Logger, hook_name: &str, force: bool) -> Result<()> {
     hooks::ensure_valid(hook_name, force)?;
@@ -48,13 +47,8 @@ pub fn run(logger: &dyn Logger, hook_name: &str, force: bool) -> Result<()> {
             ));
         }
         WrapperStatus::DriftedForeign => {
-            let original = config.clone();
-            let jobs = config.hooks.get_mut(hook_name).expect("entry exists");
-            preserve_foreign_hook(logger, &repo.git_dir, &hook_path, hook_name, jobs)?;
+            preserve_and_save(logger, &repo, hook_name, &mut config, false)?;
             write_wrapper(&hook_path, hook_name)?;
-            if config != original {
-                save_config(&repo.git_dir, &config)?;
-            }
             logger.info(&format!(
                 "preserved foreign hook and wrote krok wrapper for '{}'",
                 hook_name

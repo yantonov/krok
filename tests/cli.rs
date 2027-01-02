@@ -1271,6 +1271,74 @@ fn concurrent_adds_keep_every_job() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn add_keeps_the_foreign_hook_when_saving_fails() {
+    check_failed_preservation(
+        &["add", "pre-commit", "echo new >> order"],
+        "original\nnew\n",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn recover_keeps_the_foreign_hook_when_saving_fails() {
+    check_failed_preservation(&["recover", "pre-commit"], "original\nold\n");
+}
+
+#[cfg(unix)]
+fn check_failed_preservation(args: &[&str], expected: &str) {
+    use std::fs;
+
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+    if args[0] == "recover" {
+        run_krok(repo, &["add", "pre-commit", "echo old >> order"]);
+    }
+    let hook = repo.join(".git/hooks/pre-commit");
+    let config = repo.join(".git/krok-config.yml");
+    let saved = repo.join(".git/krok/pre-commit/existing");
+    write_script(&hook, "echo original >> order");
+    let original = fs::read(&hook).unwrap();
+    let before = fs::read(&config).ok();
+
+    // Block the temporary config path. exec keeps the shell's PID.
+    let output = Command::new("sh")
+        .args([
+            "-c",
+            r#"mkdir .git/krok-config.yml.$$.tmp && exec "$@""#,
+            "sh",
+        ])
+        .arg(krok_bin())
+        .args(args)
+        .current_dir(repo)
+        .output()
+        .expect("run krok");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("failed to write config"));
+    assert_eq!(fs::read(&hook).unwrap(), original);
+    assert_eq!(fs::read(&config).ok(), before);
+    assert!(!saved.exists());
+    assert!(
+        Command::new(&hook)
+            .current_dir(repo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(
+        fs::read_to_string(repo.join("order")).unwrap(),
+        "original\n"
+    );
+    fs::remove_file(repo.join("order")).unwrap();
+
+    run_krok(repo, args);
+    run_krok(repo, &["run", "pre-commit"]);
+    assert_eq!(fs::read(saved).unwrap(), original);
+    assert_eq!(fs::read_to_string(repo.join("order")).unwrap(), expected);
+}
+
 #[test]
 fn add_runs_the_preserved_hook_first() {
     check_preserved_hook_order(
