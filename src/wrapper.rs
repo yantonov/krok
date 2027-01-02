@@ -148,10 +148,13 @@ pub fn preserve_foreign_hook(
     set_executable(&saved_path)?;
 
     if !jobs.iter().any(|j| j.key == EXISTING_HOOK_KEY) {
-        jobs.push(Job {
-            key: EXISTING_HOOK_KEY.to_string(),
-            cmd: preserved_cmd(hook_name),
-        });
+        jobs.insert(
+            0,
+            Job {
+                key: EXISTING_HOOK_KEY.to_string(),
+                cmd: preserved_cmd(hook_name),
+            },
+        );
         logger.debug(&format!(
             "preserved existing hook as {}",
             saved_path.display()

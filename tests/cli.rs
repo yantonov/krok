@@ -1046,6 +1046,33 @@ fn recover_preserves_hook_mentioning_marker_outside_header() {
 }
 
 #[test]
+fn add_runs_the_preserved_hook_first() {
+    check_preserved_hook_order(
+        &["add", "pre-commit", "echo new >> order"],
+        "foreign\nold\nnew\n",
+    );
+}
+
+#[test]
+fn recover_runs_the_preserved_hook_first() {
+    check_preserved_hook_order(&["recover", "pre-commit"], "foreign\nold\n");
+}
+
+fn check_preserved_hook_order(args: &[&str], expected: &str) {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+    run_krok(repo, &["add", "pre-commit", "echo old >> order"]);
+    write_script(&repo.join(".git/hooks/pre-commit"), "echo foreign >> order");
+
+    run_krok(repo, args);
+    run_krok(repo, &["run", "pre-commit"]);
+
+    let order = std::fs::read_to_string(repo.join("order")).expect("read job order");
+    assert_eq!(order, expected);
+}
+
+#[test]
 fn recover_preserves_foreign_hook() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();
