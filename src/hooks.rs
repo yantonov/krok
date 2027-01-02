@@ -56,7 +56,22 @@ pub fn is_known(name: &str) -> bool {
     ALL_GROUPS.iter().any(|group| group.contains(&name))
 }
 
+pub fn ensure_valid_syntax(name: &str) -> Result<()> {
+    if matches!(name, "" | "." | "..")
+        || name.starts_with('-')
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        bail!(
+            "invalid hook name {name:?}: use ASCII letters, digits, hyphens, underscores or dots. Names cannot be empty, start with a hyphen, or equal '.' or '..'"
+        );
+    }
+    Ok(())
+}
+
 pub fn ensure_valid(name: &str, force: bool) -> Result<()> {
+    ensure_valid_syntax(name)?;
     if force || is_known(name) {
         Ok(())
     } else {

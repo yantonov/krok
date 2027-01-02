@@ -19,7 +19,7 @@ pub enum Commands {
         hook_name: String,
         /// Shell command as one string, e.g. 'cargo test'
         command: String,
-        /// Skip validation that hook_name is a known git hook
+        /// Allow a custom hook name that follows the usual syntax
         #[arg(short, long)]
         force: bool,
     },
@@ -35,7 +35,7 @@ pub enum Commands {
     Recover {
         /// Name of the git hook (e.g. pre-commit)
         hook_name: String,
-        /// Skip validation that hook_name is a known git hook
+        /// Allow a custom hook name that follows the usual syntax
         #[arg(short, long)]
         force: bool,
     },

@@ -1678,6 +1678,58 @@ fn add_rejects_unknown_hook_name_by_default() {
 }
 
 #[test]
+fn force_does_not_bypass_hook_name_syntax() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+
+    for name in [
+        "custom hook",
+        "",
+        ".",
+        "..",
+        "-hook",
+        "a/b",
+        r"a\b",
+        "a;b",
+        "café",
+    ] {
+        for action in ["add", "recover", "run"] {
+            let mut command = Command::new(krok_bin());
+            command.current_dir(repo).arg(action);
+            if action != "run" {
+                command.arg("--force");
+            }
+            command.args(["--", name]);
+            if action == "add" {
+                command.arg("echo hi");
+            }
+            let output = command.output().expect("run krok");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success(), "{action} accepted {name:?}");
+            assert!(
+                stderr.contains("invalid hook name"),
+                "{action} {name:?}: {stderr}"
+            );
+        }
+    }
+    assert!(!repo.join(".git/krok-config.yml").exists());
+    assert!(!repo.join(".git/hooks/custom hook").exists());
+}
+
+#[test]
+fn custom_hook_names_allow_letters_digits_dots_underscores_and_hyphens() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+    let name = "Custom_hook-v2.1";
+    run_krok(repo, &["add", "--force", name, "echo ran > marker"]);
+    run_krok(repo, &["recover", "--force", name]);
+    run_krok(repo, &["run", name]);
+    assert!(repo.join("marker").exists());
+}
+
+#[test]
 fn add_accepts_unknown_hook_name_with_force() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();

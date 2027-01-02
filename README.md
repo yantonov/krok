@@ -96,7 +96,8 @@ Pass the entire shell command as one non-empty string. If you previously used `k
 
 A new command is appended to the named hook’s job list after the [wrapper check](#how-it-works).
 
-- `<hook-name>` is validated against the list of built-in git hook names from [`githooks(5)`](https://git-scm.com/docs/githooks). Pass `--force` (`-f`) to skip the check — useful when working with a git fork or with a hook newer than the krok release you have installed.
+- `<hook-name>` is validated against the list of built-in git hook names from [`githooks(5)`](https://git-scm.com/docs/githooks). Pass `--force` (`-f`) to allow a custom hook or a newer Git hook.
+- All hook names must be non-empty and contain only ASCII letters, digits, hyphens, underscores and dots. Names cannot start with a hyphen or equal `.` or `..`. These rules apply to `add`, `recover` and `run`, even with `--force`.
 - The job key is derived from the command by joining runs of ASCII letters and digits with `-`. The key `existing-hook` is reserved for preserved hooks, so a command such as `./existing-hook` gets `existing-hook-2`.
 - Registering the same command again succeeds without adding a duplicate job. A different command that derives the same key gets a numbered key.
 - Both `add` and `recover` refuse to modify a hook that is a symlink, even if its target is missing. Resolve the symlink manually before retrying.
@@ -127,7 +128,7 @@ Invoked by the wrapper script that git executes — you normally do not call thi
 krok recover [--force|-f] <hook-name>
 ```
 
-Restores the wrapper script at `.git/hooks/<hook-name>` when it has drifted from what `krok` expects. `<hook-name>` is validated the same way as in [`add`](#add); use `--force` (`-f`) to skip the check. Use this after another tool overwrites the hook, after you upgrade `krok` and want to bring the wrapper in sync, or after the file has been deleted.
+Restores the wrapper script at `.git/hooks/<hook-name>` when it has drifted from what `krok` expects. `<hook-name>` is validated the same way as in [`add`](#add); use `--force` (`-f`) to allow a custom name. Use this after another tool overwrites the hook, after you upgrade `krok` and want to bring the wrapper in sync, or after the file has been deleted.
 
 The hook must have an entry in the config. If the hook is a symlink or preserving a replacement would overwrite a backup, `recover` stops and asks you to resolve the conflict. Otherwise, the action depends on the wrapper file.
 

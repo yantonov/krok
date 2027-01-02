@@ -7,11 +7,13 @@ use anyhow::{Context, Result};
 use crate::config::{Job, load_config};
 use crate::env::{GIT_DIR_VAR, HOOKS_DIR_VAR, REPO_ROOT_VAR};
 use crate::git;
+use crate::hooks;
 use crate::logger::Logger;
 use crate::shell::{shell_command, shell_path};
 use crate::wrapper::EXISTING_HOOK_KEY;
 
 pub fn run(logger: &dyn Logger, hook_name: &str, hook_args: &[String]) -> Result<()> {
+    hooks::ensure_valid_syntax(hook_name)?;
     let cwd = std::env::current_dir().context("failed to get current directory")?;
     let repo = git::discover(&cwd)?;
 
