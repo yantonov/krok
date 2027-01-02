@@ -6,8 +6,8 @@ use crate::config::{Config, load_config, save_config};
 use crate::git::Repository;
 use crate::logger::Logger;
 use crate::wrapper::{
-    EXISTING_HOOK_KEY, WrapperStatus, locate_preserved, preserve_foreign_hook, wrapper_status,
-    write_wrapper,
+    EXISTING_HOOK_KEY, WrapperStatus, locate_preserved, preserve_foreign_hook, set_executable,
+    wrapper_status, write_wrapper,
 };
 
 pub fn ensure_installed(logger: &dyn Logger, repo: &Repository, hook_name: &str) -> Result<()> {
@@ -19,6 +19,7 @@ pub fn ensure_installed(logger: &dyn Logger, repo: &Repository, hook_name: &str)
 
     let status = wrapper_status(&hook_path, hook_name)?;
     if is_fully_installed(&status, repo, hook_name, &config) {
+        set_executable(&hook_path)?;
         return Ok(());
     }
 
@@ -29,7 +30,11 @@ pub fn ensure_installed(logger: &dyn Logger, repo: &Repository, hook_name: &str)
         preserve_foreign_hook(logger, &repo.git_dir, &hook_path, hook_name, jobs)?;
     }
 
-    write_wrapper(&hook_path, hook_name)?;
+    if matches!(status, WrapperStatus::Aligned) {
+        set_executable(&hook_path)?;
+    } else {
+        write_wrapper(&hook_path, hook_name)?;
+    }
 
     if config != original {
         save_config(&repo.git_dir, &config)?;

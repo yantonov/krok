@@ -61,7 +61,8 @@ pub fn write_wrapper(hook_path: &Path, hook_name: &str) -> Result<()> {
     let script = expected_wrapper(hook_name);
     fs::write(hook_path, script)
         .with_context(|| format!("failed to write hook script to {}", hook_path.display()))?;
-    set_executable(hook_path)
+    set_executable(hook_path)?;
+    Ok(())
 }
 
 /// Where a foreign hook is kept once krok has taken over its file.
@@ -163,20 +164,26 @@ pub fn preserve_foreign_hook(
     Ok(())
 }
 
-fn set_executable(path: &Path) -> Result<()> {
+pub fn set_executable(path: &Path) -> Result<bool> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let mut perms = fs::metadata(path)
             .with_context(|| format!("failed to read metadata of {}", path.display()))?
             .permissions();
+        if perms.mode() & 0o111 == 0o111 {
+            return Ok(false);
+        }
         perms.set_mode(perms.mode() | 0o111);
         fs::set_permissions(path, perms)
             .with_context(|| format!("failed to set executable bit on {}", path.display()))?;
+        Ok(true)
     }
     #[cfg(not(unix))]
-    let _ = path;
-    Ok(())
+    {
+        let _ = path;
+        Ok(false)
+    }
 }
 
 #[cfg(test)]

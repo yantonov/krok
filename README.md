@@ -128,7 +128,8 @@ The hook must already have a config entry (i.e. you must have previously run `kr
 
 | Current state | Action | Message |
 |---|---|---|
-| Matches the canonical wrapper | nothing | `hook '<name>' is up to date` |
+| Matches the canonical wrapper but lacks execute permissions (Unix) | restore execute permissions without rewriting the file (also done by `add`) | `restored execute permissions for '<name>'` |
+| Matches the canonical wrapper and is executable | nothing | `hook '<name>' is up to date` |
 | File missing | write the wrapper | `wrote wrapper for '<name>'` |
 | Older / modified krok wrapper | overwrite | `replaced outdated krok wrapper for '<name>'` |
 | A foreign (non-krok) script | preserve it to `.git/krok/<hook>/existing` and register as a job, then write the wrapper | `preserved foreign hook and wrote krok wrapper for '<name>'` |

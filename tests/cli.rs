@@ -830,6 +830,51 @@ fn add_ignores_core_hooks_path() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn add_restores_execute_permissions() {
+    check_execute_permissions(&["add", "pre-commit", "echo hi"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn recover_restores_execute_permissions() {
+    let stdout = check_execute_permissions(&["recover", "pre-commit"]);
+    assert!(
+        stdout.contains("restored execute permissions for 'pre-commit'"),
+        "{stdout}"
+    );
+}
+
+#[cfg(unix)]
+fn check_execute_permissions(args: &[&str]) -> String {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::UNIX_EPOCH;
+
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+    run_krok(repo, &["add", "pre-commit", "echo hi"]);
+    let wrapper = repo.join(".git/hooks/pre-commit");
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o640)).expect("disable hook");
+    fs::File::open(&wrapper)
+        .unwrap()
+        .set_modified(UNIX_EPOCH)
+        .unwrap();
+
+    let output = Command::new(krok_bin())
+        .args(args)
+        .current_dir(repo)
+        .output()
+        .expect("run krok");
+    assert!(output.status.success(), "{output:?}");
+    let metadata = fs::metadata(&wrapper).expect("wrapper metadata");
+    assert_eq!(metadata.permissions().mode() & 0o777, 0o751);
+    assert_eq!(metadata.modified().unwrap(), UNIX_EPOCH);
+    String::from_utf8(output.stdout).expect("stdout")
+}
+
 #[test]
 fn recover_aligned_is_noop() {
     let tmp = TempDir::new().expect("tempdir");

@@ -4,7 +4,9 @@ use crate::config::{load_config, save_config};
 use crate::git;
 use crate::hooks;
 use crate::logger::Logger;
-use crate::wrapper::{WrapperStatus, preserve_foreign_hook, wrapper_status, write_wrapper};
+use crate::wrapper::{
+    WrapperStatus, preserve_foreign_hook, set_executable, wrapper_status, write_wrapper,
+};
 
 pub fn run(logger: &dyn Logger, hook_name: &str, force: bool) -> Result<()> {
     hooks::ensure_valid(hook_name, force)?;
@@ -26,7 +28,11 @@ pub fn run(logger: &dyn Logger, hook_name: &str, force: bool) -> Result<()> {
 
     match wrapper_status(&hook_path, hook_name)? {
         WrapperStatus::Aligned => {
-            logger.info(&format!("hook '{}' is up to date", hook_name));
+            if set_executable(&hook_path)? {
+                logger.info(&format!("restored execute permissions for '{}'", hook_name));
+            } else {
+                logger.info(&format!("hook '{}' is up to date", hook_name));
+            }
         }
         WrapperStatus::Missing => {
             write_wrapper(&hook_path, hook_name)?;
