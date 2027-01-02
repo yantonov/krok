@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -18,6 +18,20 @@ pub struct Config {
 pub struct Job {
     pub key: String,
     pub cmd: String,
+}
+
+impl Config {
+    fn validate(&self) -> Result<()> {
+        for (hook, jobs) in &self.hooks {
+            let mut keys = HashSet::new();
+            for job in jobs {
+                if !keys.insert(&job.key) {
+                    bail!("duplicate job key '{}' in hook '{hook}'", job.key);
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 pub fn config_path(git_dir: &Path) -> std::path::PathBuf {
@@ -77,8 +91,11 @@ impl ConfigFile {
                     .with_context(|| format!("failed to read config at {}", path.display()));
             }
         };
-        let config = yaml_serde::from_str(&content)
+        let config: Config = yaml_serde::from_str(&content)
             .with_context(|| format!("failed to parse config at {}", path.display()))?;
+        config
+            .validate()
+            .with_context(|| format!("invalid config at {}", path.display()))?;
         Ok(Self {
             config,
             original: Some(content),

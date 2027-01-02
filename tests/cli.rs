@@ -1979,39 +1979,64 @@ fn config_edit_passes_the_literal_config_path_after_editor_options() {
     assert!(output.status.success(), "{output:?}");
 }
 
-#[test]
-fn unknown_config_fields_stop_execution_and_rewrites() {
+fn assert_invalid_config(config: &str, expected: &[&str]) {
     let tmp = TempDir::new().unwrap();
     let repo = tmp.path();
     git_init(repo);
     let path = repo.join(".git/krok-config.yml");
+    std::fs::write(&path, config).unwrap();
+    for args in [
+        &["run", "pre-commit"][..],
+        &["add", "pre-commit", "true"],
+        &["recover", "pre-commit"],
+        &["config", "edit"],
+    ] {
+        let output = Command::new(krok_bin())
+            .args(args)
+            .current_dir(repo)
+            .env("GIT_EDITOR", "true")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{args:?} accepted {config}");
+        assert!(
+            expected.iter().all(|part| stderr.contains(part)),
+            "{stderr}"
+        );
+    }
+    assert!(!repo.join("marker").exists());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), config);
+    run_krok(repo, &["config", "show"]);
+}
+
+#[test]
+fn unknown_config_fields_stop_execution_and_rewrites() {
     let base = "hooks:\n  pre-commit:\n  - key: check\n    cmd: echo ran > marker\n";
     for (field, extra) in [("other", "other: 1\n"), ("enabled", "    enabled: false\n")] {
         let config = format!("{base}{extra}");
-        std::fs::write(&path, &config).unwrap();
-        for args in [
-            &["run", "pre-commit"][..],
-            &["add", "pre-commit", "true"],
-            &["recover", "pre-commit"],
-            &["config", "edit"],
-        ] {
-            let output = Command::new(krok_bin())
-                .args(args)
-                .current_dir(repo)
-                .env("GIT_EDITOR", "true")
-                .output()
-                .unwrap();
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            assert!(!output.status.success(), "{args:?} accepted {field}");
-            assert!(
-                stderr.contains("unknown field") && stderr.contains(field),
-                "{stderr}"
-            );
-        }
-        assert!(!repo.join("marker").exists());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), config);
-        run_krok(repo, &["config", "show"]);
+        assert_invalid_config(&config, &["unknown field", field]);
     }
+}
+
+#[test]
+fn config_job_keys_must_be_unique_within_each_hook() {
+    let first = "hooks:\n  pre-commit:\n  - key: check\n    cmd: echo ran > marker\n";
+    let second = "  - key: check\n    cmd: echo second\n";
+    assert_invalid_config(
+        &format!("{first}{second}"),
+        &["duplicate job key", "check", "pre-commit"],
+    );
+
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path();
+    git_init(repo);
+    std::fs::write(
+        repo.join(".git/krok-config.yml"),
+        format!("{first}  pre-push:\n{second}"),
+    )
+    .unwrap();
+    run_krok(repo, &["run", "pre-commit"]);
+    assert!(repo.join("marker").exists());
 }
 
 #[test]
