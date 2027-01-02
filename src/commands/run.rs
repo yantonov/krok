@@ -1,3 +1,4 @@
+use std::io::{self, IsTerminal, Read, Write};
 use std::path::Path;
 use std::process;
 
@@ -25,6 +26,25 @@ pub fn run(logger: &dyn Logger, hook_name: &str, hook_args: &[String]) -> Result
     // written in.
     let shell = "sh";
 
+    // Only these hooks receive a complete batch. Waiting for EOF on a
+    // bidirectional protocol such as proc-receive would deadlock Git.
+    let input = if jobs.len() > 1
+        && matches!(
+            hook_name,
+            "pre-push" | "pre-receive" | "post-receive" | "reference-transaction" | "post-rewrite"
+        )
+        && !io::stdin().is_terminal()
+    {
+        let mut bytes = Vec::new();
+        io::stdin()
+            .lock()
+            .read_to_end(&mut bytes)
+            .context("failed to read hook input")?;
+        Some(bytes)
+    } else {
+        None
+    };
+
     for job in jobs {
         logger.debug(&format!("[krok] running '{}': {}", job.key, job.cmd));
 
@@ -32,15 +52,27 @@ pub fn run(logger: &dyn Logger, hook_name: &str, hook_args: &[String]) -> Result
 
         let script = format!("{cmd} \"$@\"");
 
-        let status = shell_command(shell, &script, hook_name, hook_args)
+        let mut command = shell_command(shell, &script, hook_name, hook_args);
+        command
             // Where git itself fires hooks from.
             .current_dir(&repo.root)
             .env(REPO_ROOT_VAR, shell_path(&repo.root))
             .env(HOOKS_DIR_VAR, shell_path(&repo.hooks_dir))
-            .env(GIT_DIR_VAR, shell_path(&repo.git_dir))
-            .status()
+            .env(GIT_DIR_VAR, shell_path(&repo.git_dir));
+        if input.is_some() {
+            command.stdin(process::Stdio::piped());
+        }
+        let mut child = command
+            .spawn()
             .with_context(|| format!("failed to start shell for job '{}'", job.key))?;
 
+        let written = match (&input, child.stdin.take()) {
+            (Some(bytes), Some(mut pipe)) => pipe.write_all(bytes),
+            _ => Ok(()),
+        };
+        let status = child
+            .wait()
+            .with_context(|| format!("failed to wait for job '{}'", job.key))?;
         if !status.success() {
             let code = status.code().unwrap_or(1);
             logger.error(&format!(
@@ -48,6 +80,13 @@ pub fn run(logger: &dyn Logger, hook_name: &str, hook_args: &[String]) -> Result
                 hook_name, job.key, job.cmd
             ));
             process::exit(code);
+        }
+        // Jobs are free to ignore the input or read only part of it.
+        if let Err(err) = written {
+            if err.kind() != io::ErrorKind::BrokenPipe {
+                return Err(err)
+                    .with_context(|| format!("failed to send input to job '{}'", job.key));
+            }
         }
     }
 

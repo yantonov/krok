@@ -530,6 +530,49 @@ fn run_forwards_hook_args_to_jobs() {
 }
 
 #[test]
+fn run_replays_hook_input_even_when_a_job_ignores_it() {
+    check_hook_input("pre-push", true);
+}
+
+#[test]
+fn run_leaves_bidirectional_hook_input_shared() {
+    check_hook_input("proc-receive", false);
+}
+
+fn check_hook_input(hook: &str, replay: bool) {
+    use std::fs;
+
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+    let input = b"old new refs/heads/main\n".repeat(65536);
+    fs::write(repo.join("input"), &input).expect("write hook input");
+    for cmd in ["true", "cat > first", "cat > second"] {
+        run_krok(repo, &["add", hook, cmd]);
+    }
+
+    let status = Command::new(krok_bin())
+        .args(["run", hook])
+        .current_dir(repo)
+        .stdin(fs::File::open(repo.join("input")).expect("open hook input"))
+        .status()
+        .expect("run hook");
+    assert!(status.success());
+    let first = fs::read(repo.join("first")).expect("read first");
+    let second = fs::read(repo.join("second")).expect("read second");
+    assert!(first == input);
+    if replay {
+        assert!(
+            second == input,
+            "second reader received {} bytes",
+            second.len()
+        );
+    } else {
+        assert!(second.is_empty());
+    }
+}
+
+#[test]
 fn run_executes_a_script_of_the_repository() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();

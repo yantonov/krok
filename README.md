@@ -202,6 +202,8 @@ sh -c '<cmd> "$@"' <hook-name> <arguments git passed>
 
 The arguments reach the job as positional parameters, so it can read them individually as `$1`, `$2`.
 
+For `pre-push`, `pre-receive`, `post-receive`, `reference-transaction` and `post-rewrite` with multiple jobs, krok buffers Git’s standard input in memory and sends the full input to each job. Single jobs, terminal input and other hooks (including `proc-receive`) use inherited standard input.
+
 Each job starts at the repository root, the directory git fires hooks from, whichever directory `krok run` was invoked from. Output from each job is forwarded directly to the terminal.
 
 ---
