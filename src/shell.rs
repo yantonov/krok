@@ -6,7 +6,12 @@ use std::process::Command;
 /// That shell is sh, which on windows is the one git ships: it understands
 /// `C:/dir`, while the backslashes of `C:\dir` are escapes to it.
 pub fn shell_path(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
+    let path = path.to_string_lossy();
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.into_owned()
+    }
 }
 
 /// `sh -c <script> <name> <arguments...>`, where `name` becomes the `$0` sh
@@ -111,6 +116,16 @@ mod path_tests {
     use super::shell_path;
     use std::path::Path;
 
+    #[cfg(unix)]
+    #[test]
+    fn backslashes_are_literal_on_unix() {
+        assert_eq!(
+            shell_path(Path::new(r"/my\project/hooks")),
+            r"/my\project/hooks"
+        );
+    }
+
+    #[cfg(windows)]
     #[test]
     fn backslashes_become_the_separator_sh_reads() {
         assert_eq!(shell_path(Path::new(r"C:\dir\hooks")), "C:/dir/hooks");

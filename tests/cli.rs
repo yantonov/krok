@@ -759,6 +759,29 @@ fn preserved_foreign_hook_runs() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn unix_backslashes_survive_in_preserved_hooks_and_job_paths() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path().join(r"my\project");
+    std::fs::create_dir(&repo).unwrap();
+    git_init(&repo);
+    write_script(&repo.join(".git/hooks/pre-commit"), "echo ran > preserved");
+    run_krok(
+        &repo,
+        &[
+            "add",
+            "pre-commit",
+            r#"test "$KROK_REPO_ROOT" -ef . &&
+        test "$KROK_GIT_DIR" -ef .git &&
+        test "$KROK_HOOKS_DIR" -ef .git/hooks"#,
+        ],
+    );
+
+    run_krok(&repo, &["run", "pre-commit"]);
+    assert!(repo.join("preserved").exists());
+}
+
 // The command registered for a preserved hook is quoted, and a quoted command
 // is what windows hands to sh least reliably. A repository whose path holds a
 // space is the case that needs the quotes in the first place.
@@ -1743,6 +1766,24 @@ mv snapshot "$1""#,
         config.contains("echo edited") && config.contains("echo new"),
         "{config}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn config_edit_preserves_unix_backslashes() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path().join(r"my\project");
+    std::fs::create_dir(&repo).unwrap();
+    git_init(&repo);
+    run_krok(&repo, &["add", "pre-commit", "true"]);
+
+    let output = Command::new(krok_bin())
+        .args(["config", "edit"])
+        .current_dir(&repo)
+        .env("GIT_EDITOR", "test .git/krok-config.yml -ef")
+        .output()
+        .expect("run config edit");
+    assert!(output.status.success(), "{output:?}");
 }
 
 #[test]
