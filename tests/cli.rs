@@ -2033,6 +2033,28 @@ fn config_edit_invokes_git_editor() {
 }
 
 #[test]
+fn run_reports_unknown_names_but_allows_empty_and_unconfigured_git_hooks() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path();
+    git_init(repo);
+    let output = Command::new(krok_bin())
+        .args(["run", "pre-comit"])
+        .current_dir(repo)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("pre-comit") && stderr.contains("krok add --force"),
+        "{stderr}"
+    );
+
+    run_krok(repo, &["run", "pre-commit"]);
+    std::fs::write(repo.join(".git/krok-config.yml"), "hooks:\n  custom: []\n").unwrap();
+    run_krok(repo, &["run", "custom"]);
+}
+
+#[test]
 fn add_rejects_unknown_hook_name_by_default() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();

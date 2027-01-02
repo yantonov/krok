@@ -125,6 +125,8 @@ krok run <hook-name> [hook-args...]
 
 Invoked by the wrapper script that git executes — you normally do not call this yourself. It loads the job list for `<hook-name>` from `.git/krok-config.yml` and runs each command sequentially, making Git’s arguments available as [shell positional parameters](#run-mode).
 
+A known Git hook with no jobs exits successfully. A custom hook must have a config entry, even if its job list is empty. Otherwise `run` reports an unknown hook.
+
 ### recover
 
 ```sh

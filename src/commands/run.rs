@@ -2,7 +2,7 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::path::Path;
 use std::process;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 
 use crate::config::{Job, load_config};
 use crate::env::{GIT_DIR_VAR, HOOKS_DIR_VAR, REPO_ROOT_VAR};
@@ -20,6 +20,9 @@ pub fn run(logger: &dyn Logger, hook_name: &str, hook_args: &[String]) -> Result
     let config = load_config(&repo.git_dir)?;
     let jobs = match config.hooks.get(hook_name) {
         Some(j) if !j.is_empty() => j,
+        None if !hooks::is_known(hook_name) => bail!(
+            "unknown hook '{hook_name}'. Check the spelling or register a custom hook with 'krok add --force {hook_name} <command>'"
+        ),
         Some(_) | None => return Ok(()),
     };
 
