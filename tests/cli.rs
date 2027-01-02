@@ -817,8 +817,10 @@ fn preserved_foreign_hook_of_an_older_config_runs() {
         "pre-commit-hooks/existing-pre-commit",
     );
     assert_ne!(legacy, config, "the config to rewrite was not found");
-    std::fs::write(&config_path, legacy).expect("write legacy config");
+    std::fs::write(&config_path, &legacy).expect("write legacy config");
 
+    run_krok(repo, &["add", "pre-commit", "true"]);
+    assert_eq!(std::fs::read_to_string(&config_path).unwrap(), legacy);
     run_krok(repo, &["run", "pre-commit"]);
 
     assert!(
@@ -1054,6 +1056,26 @@ fn check_execute_permissions(args: &[&str], initial: u32, expected: u32) -> Stri
     assert_eq!(metadata.permissions().mode() & 0o777, expected);
     assert_eq!(metadata.modified().unwrap(), UNIX_EPOCH);
     String::from_utf8(output.stdout).expect("stdout")
+}
+
+#[test]
+fn duplicate_add_and_recover_repair_missing_wrappers_without_rewriting_config() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+    let path = repo.join(".git/krok-config.yml");
+    let original = "# keep this comment\nhooks:\n  pre-commit:\n  - key: check\n    cmd: echo hi\n";
+    std::fs::write(&path, original).unwrap();
+    let hook = repo.join(".git/hooks/pre-commit");
+
+    run_krok(repo, &["add", "pre-commit", "echo hi"]);
+    let installed = std::fs::read(&hook).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+
+    std::fs::remove_file(&hook).unwrap();
+    run_krok(repo, &["recover", "pre-commit"]);
+    assert_eq!(std::fs::read(hook).unwrap(), installed);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), original);
 }
 
 #[test]

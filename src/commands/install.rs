@@ -1,96 +1,66 @@
 use std::fs;
+use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use crate::config::{Config, config_path, save_config, save_config_bytes};
+use crate::config::{ConfigFile, save_config};
 use crate::git::Repository;
 use crate::logger::Logger;
 use crate::wrapper::{
-    EXISTING_HOOK_KEY, WrapperStatus, locate_preserved, preserve_foreign_hook, preserved_path,
-    set_executable, stage_wrapper, wrapper_status,
+    WrapperStatus, preserve_foreign_hook, preserved_path, set_executable, stage_wrapper,
+    wrapper_status,
 };
+
+pub enum Outcome {
+    Unchanged,
+    RestoredPermissions,
+    Installed,
+    Replaced,
+    Preserved,
+}
 
 pub fn ensure_installed(
     logger: &dyn Logger,
     repo: &Repository,
     hook_name: &str,
-    mut config: Config,
-    added_job: bool,
-) -> Result<()> {
+    mut file: ConfigFile,
+    mut changed: bool,
+) -> Result<Outcome> {
     fs::create_dir_all(&repo.hooks_dir).context("failed to create hooks directory")?;
-    let hook_path = repo.hooks_dir.join(hook_name);
-    let status = wrapper_status(&hook_path, hook_name)?;
-
-    if !matches!(status, WrapperStatus::Aligned) {
-        replace_wrapper(logger, repo, hook_name, &mut config, added_job, &status)?;
-    } else {
-        set_executable(&hook_path)?;
-        if added_job {
-            save_config(&repo.git_dir, &config)?;
+    let hook = repo.hooks_dir.join(hook_name);
+    let outcome = match wrapper_status(&hook, hook_name)? {
+        WrapperStatus::Aligned => {
+            let restored = set_executable(&hook)?;
+            if changed {
+                save_config(&repo.git_dir, &file.config)?;
+            }
+            return Ok(if restored {
+                Outcome::RestoredPermissions
+            } else {
+                Outcome::Unchanged
+            });
         }
-        if is_fully_installed(repo, hook_name, &config) {
-            return Ok(());
+        WrapperStatus::Missing => Outcome::Installed,
+        WrapperStatus::DriftedKrok => Outcome::Replaced,
+        WrapperStatus::DriftedForeign => Outcome::Preserved,
+    };
+
+    let temporary = stage_wrapper(&hook, hook_name)?;
+    let foreign = matches!(outcome, Outcome::Preserved);
+    if foreign {
+        let jobs = file.config.hooks.get_mut(hook_name).expect("entry exists");
+        match preserve_foreign_hook(logger, &repo.git_dir, &hook, hook_name, jobs) {
+            Ok(registered) => changed |= registered,
+            Err(err) => {
+                let _ = fs::remove_file(&temporary);
+                return Err(err);
+            }
         }
     }
 
-    logger.debug(&format!(
-        "installed krok as hook '{}' at {}",
-        hook_name,
-        hook_path.display()
-    ));
-    Ok(())
-}
-
-pub fn replace_wrapper(
-    logger: &dyn Logger,
-    repo: &Repository,
-    hook_name: &str,
-    config: &mut Config,
-    added_job: bool,
-    status: &WrapperStatus,
-) -> Result<()> {
-    let hook_path = repo.hooks_dir.join(hook_name);
-    let path = config_path(&repo.git_dir);
-    // Keep the original bytes, including comments, until the wrapper is in place.
-    let original = match fs::read(&path) {
-        Ok(content) => Some(content),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
-        Err(err) => return Err(err).with_context(|| format!("failed to read {}", path.display())),
-    };
-    let temporary = stage_wrapper(&hook_path, hook_name)?;
-    let mut backup = None;
-    let result = (|| {
-        let mut changed = added_job;
-        if matches!(status, WrapperStatus::DriftedForeign) {
-            let jobs = config.hooks.get_mut(hook_name).expect("entry exists");
-            let previous_len = jobs.len();
-            preserve_foreign_hook(logger, &repo.git_dir, &hook_path, hook_name, jobs)?;
-            backup = Some(preserved_path(&repo.git_dir, hook_name));
-            changed |= jobs.len() != previous_len;
-        }
-        if changed {
-            save_config(&repo.git_dir, config)?;
-        }
-        if let Err(err) = fs::rename(&temporary, &hook_path) {
-            if changed {
-                let restored = match original {
-                    Some(bytes) => save_config_bytes(&repo.git_dir, &bytes),
-                    None => fs::remove_file(&path).context("failed to remove new config"),
-                };
-                restored.with_context(|| {
-                    format!(
-                        "failed to install {} ({err}) and restore config",
-                        hook_path.display()
-                    )
-                })?;
-            }
-            return Err(err).with_context(|| format!("failed to install {}", hook_path.display()));
-        }
-        Ok(())
-    })();
-    if let Err(err) = result {
-        let _ = fs::remove_file(&temporary);
-        if let Some(backup) = backup {
+    if let Err(err) = publish_wrapper(&repo.git_dir, &temporary, &hook, changed.then_some(&file)) {
+        if foreign {
+            let backup = preserved_path(&repo.git_dir, hook_name);
             if let Err(cleanup) = fs::remove_file(&backup) {
                 return Err(
                     err.context(format!("failed to remove {}: {cleanup}", backup.display()))
@@ -99,55 +69,63 @@ pub fn replace_wrapper(
         }
         return Err(err);
     }
-    Ok(())
+
+    Ok(outcome)
 }
 
-fn is_fully_installed(repo: &Repository, hook_name: &str, config: &Config) -> bool {
-    let Some(jobs) = config.hooks.get(hook_name) else {
-        return false;
-    };
-    // Wherever it was left, and not only where krok would put it now, or an
-    // upgrade would read every hook installed by an earlier one as unfinished.
-    !jobs.iter().any(|j| j.key == EXISTING_HOOK_KEY)
-        || locate_preserved(&repo.git_dir, &repo.hooks_dir, hook_name).is_some()
+fn publish_wrapper(
+    git_dir: &Path,
+    temporary: &Path,
+    hook: &Path,
+    changed: Option<&ConfigFile>,
+) -> Result<()> {
+    if let Some(file) = changed {
+        if let Err(err) = save_config(git_dir, &file.config) {
+            let _ = fs::remove_file(temporary);
+            return Err(err);
+        }
+    }
+    if let Err(err) = fs::rename(temporary, hook) {
+        let _ = fs::remove_file(temporary);
+        if let Some(file) = changed {
+            file.restore(git_dir).with_context(|| {
+                format!(
+                    "failed to install {} ({err}) and restore config",
+                    hook.display()
+                )
+            })?;
+        }
+        return Err(err).with_context(|| format!("failed to install {}", hook.display()));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::logger::StdLogger;
+    use crate::config::config_path;
     use tempfile::TempDir;
 
     #[test]
     fn failed_wrapper_rename_restores_the_original_config() {
         let tmp = TempDir::new().unwrap();
-        let repo = Repository {
-            root: tmp.path().into(),
-            git_dir: tmp.path().join(".git"),
-            hooks_dir: tmp.path().join(".git/hooks"),
-            at_root: true,
-        };
-        let path = config_path(&repo.git_dir);
+        let git_dir = tmp.path();
+        let path = config_path(git_dir);
+        let hooks = git_dir.join("hooks");
+        let hook = hooks.join("pre-commit");
         // A directory appearing after the status check prevents the final rename.
-        fs::create_dir_all(repo.hooks_dir.join("pre-commit")).unwrap();
+        fs::create_dir_all(&hook).unwrap();
         for original in [None, Some("# keep this comment\nhooks: {}\n")] {
             if let Some(content) = original {
                 fs::write(&path, content).unwrap();
             }
-            let mut config = Config::default();
-            config.hooks.insert("pre-commit".into(), vec![]);
-            let error = replace_wrapper(
-                &StdLogger::new(false),
-                &repo,
-                "pre-commit",
-                &mut config,
-                true,
-                &WrapperStatus::Missing,
-            )
-            .unwrap_err();
+            let mut file = ConfigFile::load(git_dir).unwrap();
+            file.config.hooks.insert("pre-commit".into(), vec![]);
+            let temporary = stage_wrapper(&hook, "pre-commit").unwrap();
+            let error = publish_wrapper(git_dir, &temporary, &hook, Some(&file)).unwrap_err();
             assert!(error.to_string().contains("failed to install"), "{error}");
             assert_eq!(fs::read_to_string(&path).ok().as_deref(), original);
-            assert_eq!(fs::read_dir(&repo.hooks_dir).unwrap().count(), 1);
+            assert_eq!(fs::read_dir(&hooks).unwrap().count(), 1);
         }
     }
 }

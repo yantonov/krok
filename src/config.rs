@@ -34,15 +34,47 @@ pub fn open_config_lock(git_dir: &Path) -> Result<fd_lock::RwLock<std::fs::File>
 }
 
 pub fn load_config(git_dir: &Path) -> Result<Config> {
-    let path = config_path(git_dir);
-    if !path.exists() {
-        return Ok(Config::default());
+    Ok(ConfigFile::load(git_dir)?.config)
+}
+
+pub struct ConfigFile {
+    pub config: Config,
+    // Preserve comments and formatting if installing the wrapper fails.
+    original: Option<String>,
+}
+
+impl ConfigFile {
+    pub fn load(git_dir: &Path) -> Result<Self> {
+        let path = config_path(git_dir);
+        let content = match std::fs::read_to_string(&path) {
+            Ok(content) => content,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Self {
+                    config: Config::default(),
+                    original: None,
+                });
+            }
+            Err(err) => {
+                return Err(err)
+                    .with_context(|| format!("failed to read config at {}", path.display()));
+            }
+        };
+        let config = yaml_serde::from_str(&content)
+            .with_context(|| format!("failed to parse config at {}", path.display()))?;
+        Ok(Self {
+            config,
+            original: Some(content),
+        })
     }
-    let content = std::fs::read_to_string(&path)
-        .with_context(|| format!("failed to read config at {}", path.display()))?;
-    let config: Config = yaml_serde::from_str(&content)
-        .with_context(|| format!("failed to parse config at {}", path.display()))?;
-    Ok(config)
+
+    pub fn restore(&self, git_dir: &Path) -> Result<()> {
+        match &self.original {
+            Some(content) => save_config_bytes(git_dir, content.as_bytes()),
+            None => {
+                std::fs::remove_file(config_path(git_dir)).context("failed to remove new config")
+            }
+        }
+    }
 }
 
 pub fn save_config(git_dir: &Path, config: &Config) -> Result<()> {
@@ -50,7 +82,7 @@ pub fn save_config(git_dir: &Path, config: &Config) -> Result<()> {
     save_config_bytes(git_dir, content.as_bytes())
 }
 
-pub fn save_config_bytes(git_dir: &Path, content: &[u8]) -> Result<()> {
+fn save_config_bytes(git_dir: &Path, content: &[u8]) -> Result<()> {
     let path = config_path(git_dir);
 
     let temporary = path.with_file_name(format!(

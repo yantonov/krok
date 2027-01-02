@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 
-use crate::commands::install::ensure_installed;
-use crate::config::{Job, load_config, open_config_lock};
+use crate::commands::install::{Outcome, ensure_installed};
+use crate::config::{ConfigFile, Job, open_config_lock};
 use crate::git;
 use crate::hooks;
 use crate::logger::Logger;
@@ -19,34 +19,47 @@ pub fn run(logger: &dyn Logger, hook_name: &str, cmd: &str, force: bool) -> Resu
     let mut lock = open_config_lock(&repo.git_dir)?;
     let _guard = lock.write().context("failed to lock krok config")?;
 
-    let mut config = load_config(&repo.git_dir)?;
-    let jobs = config.hooks.entry(hook_name.to_string()).or_default();
+    let mut file = ConfigFile::load(&repo.git_dir)?;
+    let jobs = file.config.hooks.entry(hook_name.to_string()).or_default();
 
     // Asking for a job that is already registered is what re-running the script
     // that bootstraps a checkout does, and the job list already says what it
     // asked for, so there is nothing to add and nothing to complain about.
     // Refusing failed those scripts, which run under `set -e`, and in a
     // workspace of several repositories took the ones not reached yet with them.
-    if let Some(existing) = jobs.iter().find(|j| j.cmd == cmd) {
-        let message = format!(
-            "'{}' is already registered for hook '{}', as '{}'",
-            cmd, hook_name, existing.key
-        );
-        ensure_installed(logger, &repo, hook_name, config, false)?;
-        logger.info(&message);
-        return Ok(());
+    let existing = jobs.iter().find(|job| job.cmd == cmd);
+    let registered = existing.is_some();
+    let key = if let Some(job) = existing {
+        job.key.clone()
+    } else {
+        let key = unique_key(&derive_key(cmd), jobs);
+        jobs.push(Job {
+            key: key.clone(),
+            cmd: cmd.to_string(),
+        });
+        key
+    };
+
+    let outcome = ensure_installed(logger, &repo, hook_name, file, !registered)?;
+    if matches!(
+        outcome,
+        Outcome::Installed | Outcome::Replaced | Outcome::Preserved
+    ) {
+        logger.debug(&format!(
+            "installed krok as hook '{}' at {}",
+            hook_name,
+            repo.hooks_dir.join(hook_name).display()
+        ));
     }
-
-    let key = unique_key(&derive_key(cmd), jobs);
-
-    jobs.push(Job {
-        key: key.clone(),
-        cmd: cmd.to_string(),
-    });
-    ensure_installed(logger, &repo, hook_name, config, true)?;
-
-    logger.debug(&format!("added job '{}' to hook '{}'", key, hook_name));
-    logger.debug(&format!("  cmd: {}", cmd));
+    if registered {
+        logger.info(&format!(
+            "'{}' is already registered for hook '{}', as '{}'",
+            cmd, hook_name, key
+        ));
+    } else {
+        logger.debug(&format!("added job '{}' to hook '{}'", key, hook_name));
+        logger.debug(&format!("  cmd: {}", cmd));
+    }
     Ok(())
 }
 

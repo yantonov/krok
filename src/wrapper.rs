@@ -90,30 +90,6 @@ pub fn preserved_path(git_dir: &Path, hook_name: &str) -> PathBuf {
     git_dir.join("krok").join(hook_name).join("existing")
 }
 
-/// Where an earlier krok kept it: under whichever directory was the hooks
-/// directory when it ran - back when krok still followed `core.hooksPath`
-/// rather than always using `<git_dir>/hooks`. Read, never written.
-fn legacy_preserved_path(hooks_dir: &Path, hook_name: &str) -> PathBuf {
-    hooks_dir
-        .join(format!("{hook_name}-hooks"))
-        .join(format!("existing-{hook_name}"))
-}
-
-/// The preserved hook wherever it may be found: where krok writes it now, then
-/// wherever an earlier krok's hooks directory was - `hooks_dir` and
-/// `<git_dir>/hooks` for the common case they now coincide, and `hooks_dir`
-/// alone for a caller still passing the `core.hooksPath`-derived directory an
-/// old krok used.
-pub fn locate_preserved(git_dir: &Path, hooks_dir: &Path, hook_name: &str) -> Option<PathBuf> {
-    [
-        preserved_path(git_dir, hook_name),
-        legacy_preserved_path(hooks_dir, hook_name),
-        legacy_preserved_path(&git_dir.join("hooks"), hook_name),
-    ]
-    .into_iter()
-    .find(|path| path.exists())
-}
-
 /// The command that runs the preserved hook.
 ///
 /// It locates itself through the environment krok run exports, so that the
@@ -133,7 +109,7 @@ pub fn preserve_foreign_hook(
     hook_path: &Path,
     hook_name: &str,
     jobs: &mut Vec<Job>,
-) -> Result<()> {
+) -> Result<bool> {
     let saved_path = preserved_path(git_dir, hook_name);
     let saved_dir = saved_path
         .parent()
@@ -170,7 +146,8 @@ pub fn preserve_foreign_hook(
         return Err(err);
     }
 
-    if !jobs.iter().any(|j| j.key == EXISTING_HOOK_KEY) {
+    let registered = !jobs.iter().any(|j| j.key == EXISTING_HOOK_KEY);
+    if registered {
         jobs.insert(
             0,
             Job {
@@ -183,7 +160,7 @@ pub fn preserve_foreign_hook(
             saved_path.display()
         ));
     }
-    Ok(())
+    Ok(registered)
 }
 
 pub fn set_executable(path: &Path) -> Result<bool> {
@@ -321,29 +298,5 @@ mod tests {
             cmd.contains(&crate::shell::shell_path(tail)),
             "{cmd} does not name {tail:?}"
         );
-    }
-
-    // An upgrade finds the file where it was left, or a hook krok has taken over
-    // would look uninstalled and be preserved a second time.
-    #[test]
-    fn a_preserved_hook_of_an_earlier_krok_is_still_found() {
-        let tmp = TempDir::new().expect("tempdir");
-        let git_dir = tmp.path().join(".git");
-        let hooks_dir = tmp.path().join(".husky");
-
-        assert_eq!(locate_preserved(&git_dir, &hooks_dir, "pre-commit"), None);
-
-        for stale in [
-            legacy_preserved_path(&hooks_dir, "pre-commit"),
-            legacy_preserved_path(&git_dir.join("hooks"), "pre-commit"),
-        ] {
-            fs::create_dir_all(stale.parent().expect("a parent")).expect("create");
-            fs::write(&stale, "#!/bin/sh\n").expect("write");
-            assert_eq!(
-                locate_preserved(&git_dir, &hooks_dir, "pre-commit"),
-                Some(stale.clone())
-            );
-            fs::remove_file(&stale).expect("remove");
-        }
     }
 }
