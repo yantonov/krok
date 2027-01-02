@@ -17,9 +17,8 @@ pub enum Commands {
     Add {
         /// Name of the git hook (e.g. pre-commit)
         hook_name: String,
-        /// Command and arguments to register
-        #[arg(trailing_var_arg = true, num_args = 1..)]
-        args: Vec<String>,
+        /// Shell command as one string, e.g. 'cargo test'
+        command: String,
         /// Skip validation that hook_name is a known git hook
         #[arg(short, long)]
         force: bool,

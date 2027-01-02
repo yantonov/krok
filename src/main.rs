@@ -19,9 +19,9 @@ fn main() -> Result<()> {
     match cli::parse() {
         cli::Commands::Add {
             hook_name,
-            args,
+            command,
             force,
-        } => commands::add::run(&logger, &hook_name, &args, force)?,
+        } => commands::add::run(&logger, &hook_name, &command, force)?,
         cli::Commands::Run { hook_name, args } => commands::run::run(&logger, &hook_name, &args)?,
         cli::Commands::Recover { hook_name, force } => {
             commands::recover::run(&logger, &hook_name, force)?

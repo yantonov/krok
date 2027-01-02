@@ -89,8 +89,10 @@ krok --version
 ### add
 
 ```sh
-krok add [--force|-f] <hook-name> <command> [args...]
+krok add [--force|-f] <hook-name> <command>
 ```
+
+Pass the entire shell command as one non-empty string. If you previously used `krok add pre-commit cargo test`, change it to `krok add pre-commit 'cargo test'`. Existing configurations need no changes.
 
 Appends a new job to the named hook's job list. On the first `add` for a hook, krok also installs the wrapper script at `.git/hooks/<hook-name>`; subsequent calls only update `.git/krok-config.yml`.
 
@@ -104,8 +106,9 @@ Appends a new job to the named hook's job list. On the first `add` for a hook, k
 **Examples:**
 
 ```sh
-krok add pre-commit cargo test
-krok add pre-commit cargo clippy -- -D warnings
+krok add pre-commit 'cargo test'
+krok add pre-commit 'cargo clippy -- -D warnings'
+krok add pre-commit './check.sh "hello world"'
 krok add commit-msg ./scripts/check-message.sh
 krok add --force custom-experimental-hook ./scripts/custom.sh
 ```

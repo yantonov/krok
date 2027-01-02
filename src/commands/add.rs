@@ -7,9 +7,9 @@ use crate::hooks;
 use crate::logger::Logger;
 use crate::wrapper::EXISTING_HOOK_KEY;
 
-pub fn run(logger: &dyn Logger, hook_name: &str, args: &[String], force: bool) -> Result<()> {
-    if args.is_empty() {
-        bail!("add requires at least one argument (the command to register)");
+pub fn run(logger: &dyn Logger, hook_name: &str, cmd: &str, force: bool) -> Result<()> {
+    if cmd.trim().is_empty() {
+        bail!("add requires a non-empty shell command");
     }
 
     hooks::ensure_valid(hook_name, force)?;
@@ -23,8 +23,6 @@ pub fn run(logger: &dyn Logger, hook_name: &str, args: &[String], force: bool) -
 
     let mut config = load_config(&repo.git_dir)?;
     let jobs = config.hooks.entry(hook_name.to_string()).or_default();
-
-    let cmd = args.join(" ");
 
     // Asking for a job that is already registered is what re-running the script
     // that bootstraps a checkout does, and the job list already says what it
@@ -40,11 +38,11 @@ pub fn run(logger: &dyn Logger, hook_name: &str, args: &[String], force: bool) -
         return Ok(());
     }
 
-    let key = unique_key(&derive_key(&cmd), jobs);
+    let key = unique_key(&derive_key(cmd), jobs);
 
     jobs.push(Job {
         key: key.clone(),
-        cmd: cmd.clone(),
+        cmd: cmd.to_string(),
     });
     save_config(&repo.git_dir, &config)?;
 

@@ -70,8 +70,8 @@ fn installing_two_hooks_merges_config() {
 
     git_init(repo);
 
-    run_krok(repo, &["add", "pre-commit", "echo", "one"]);
-    run_krok(repo, &["add", "pre-push", "echo", "two"]);
+    run_krok(repo, &["add", "pre-commit", "echo one"]);
+    run_krok(repo, &["add", "pre-push", "echo two"]);
 
     let config_path = repo.join(".git").join("krok-config.yml");
     let content = std::fs::read_to_string(&config_path).expect("read config");
@@ -109,7 +109,7 @@ fn add_on_uninstalled_hook_installs_wrapper_then_adds_job() {
     git_init(repo);
 
     // No prior `install` call.
-    run_krok(repo, &["add", "pre-commit", "echo", "hello"]);
+    run_krok(repo, &["add", "pre-commit", "echo hello"]);
 
     let wrapper = repo.join(".git").join("hooks").join("pre-commit");
     assert!(
@@ -279,22 +279,8 @@ fn two_commands_that_derive_one_key_both_register() {
     let repo = tmp.path();
     git_init(repo);
 
-    run_krok(
-        repo,
-        &[
-            "add",
-            "pre-commit",
-            "cargo",
-            "clippy",
-            "--",
-            "-D",
-            "warnings",
-        ],
-    );
-    run_krok(
-        repo,
-        &["add", "pre-commit", "cargo", "clippy", "-D", "warnings"],
-    );
+    run_krok(repo, &["add", "pre-commit", "cargo clippy -- -D warnings"]);
+    run_krok(repo, &["add", "pre-commit", "cargo clippy -D warnings"]);
 
     let config =
         std::fs::read_to_string(repo.join(".git").join("krok-config.yml")).expect("read config");
@@ -374,7 +360,50 @@ fn add_of_a_job_already_registered_still_writes_the_wrapper_back() {
 }
 
 #[test]
-fn add_with_no_command_args_bails() {
+fn add_rejects_split_commands_before_installing() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+
+    let output = Command::new(krok_bin())
+        .args(["add", "pre-commit", "./check.sh", "hello world"])
+        .current_dir(repo)
+        .output()
+        .expect("run krok add");
+
+    assert!(!output.status.success());
+    assert!(!repo.join(".git/hooks/pre-commit").exists());
+    assert!(!repo.join(".git/krok-config.yml").exists());
+}
+
+#[test]
+fn add_preserves_quoting_inside_a_single_command() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+    let command = r#"printf '[%s]' "hello world" "" > result"#;
+    run_krok(repo, &["add", "pre-commit", command]);
+    run_krok(repo, &["run", "pre-commit"]);
+
+    let result = std::fs::read_to_string(repo.join("result")).expect("read result");
+    assert_eq!(result, "[hello world][]");
+}
+
+#[test]
+fn add_rejects_a_blank_command() {
+    let tmp = TempDir::new().expect("tempdir");
+    git_init(tmp.path());
+    let output = Command::new(krok_bin())
+        .args(["add", "pre-commit", "  "])
+        .current_dir(tmp.path())
+        .output()
+        .expect("run krok add");
+    assert!(!output.status.success());
+    assert!(!tmp.path().join(".git/krok-config.yml").exists());
+}
+
+#[test]
+fn add_without_a_command_fails() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();
     git_init(repo);
