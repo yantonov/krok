@@ -1939,6 +1939,33 @@ fn config_edit_passes_the_literal_config_path_after_editor_options() {
 }
 
 #[test]
+fn config_edit_reports_invalid_yaml_and_keeps_the_edit() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path();
+    git_init(repo);
+    run_krok(repo, &["add", "pre-commit", "true"]);
+    write_script(&repo.join("edit.sh"), r#"echo 'hooks: [' > "$1""#);
+    let output = Command::new(krok_bin())
+        .args(["config", "edit"])
+        .env("GIT_EDITOR", "sh edit.sh")
+        .current_dir(repo)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("failed to parse config") && stderr.contains("krok config edit"),
+        "{stderr}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join(".git/krok-config.yml"))
+            .unwrap()
+            .trim(),
+        "hooks: ["
+    );
+}
+
+#[test]
 fn config_edit_invokes_git_editor() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();

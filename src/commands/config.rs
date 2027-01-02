@@ -3,7 +3,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use crate::config::{config_path, open_config_lock, reject_config_symlink};
+use crate::config::{config_path, load_config, open_config_lock, reject_config_symlink};
 use crate::git::{self, Repository};
 use crate::logger::Logger;
 use crate::shell::{shell_command, shell_path};
@@ -60,6 +60,9 @@ pub fn edit(logger: &dyn Logger) -> Result<()> {
     if !status.success() {
         bail!("editor exited with code {:?}", status.code());
     }
+    load_config(&repo.git_dir).context(
+        "invalid configuration after editing; run 'krok config edit' again to correct it",
+    )?;
     Ok(())
 }
 

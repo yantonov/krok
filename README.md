@@ -159,7 +159,9 @@ krok config edit
 
 Opens `.git/krok-config.yml` in the editor reported by `git var GIT_EDITOR` (which respects `$GIT_EDITOR`, `core.editor`, `$VISUAL`, `$EDITOR`, in that order). Must be run from the repository root. Errors out if no config file exists — use `krok add` first.
 
-The lock lasts until the editor process exits. If your editor opens a separate window and returns immediately, configure it to wait for the file to close (for example, `GIT_EDITOR="code --wait" krok config edit`).
+After the editor exits successfully, krok checks the edited configuration. If parsing fails, krok reports the error and keeps your edits. Run `krok config edit` again to correct them.
+
+The lock covers editing and validation. If your editor opens a separate window and returns immediately, configure it to wait for the file to close (for example, `GIT_EDITOR="code --wait" krok config edit`).
 
 ### config path
 
