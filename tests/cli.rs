@@ -1691,6 +1691,61 @@ fn config_path_must_run_from_repo_root() {
 }
 
 #[test]
+fn config_edit_holds_the_writer_lock_until_the_editor_exits() {
+    use std::io::{BufRead, BufReader, ErrorKind};
+    use std::process::Stdio;
+
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+    run_krok(repo, &["add", "pre-commit", "echo old"]);
+    write_script(
+        &repo.join("editor.sh"),
+        r#"sed 's/echo old/echo edited/' "$1" > snapshot
+echo ready
+read answer
+mv snapshot "$1""#,
+    );
+    let mut edit = Command::new(krok_bin())
+        .args(["config", "edit"])
+        .current_dir(repo)
+        .env_remove("KROK_DEBUG")
+        .env("GIT_EDITOR", "sh editor.sh")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("start editor");
+    let mut output = BufReader::new(edit.stdout.take().unwrap());
+    let mut ready = String::new();
+    output.read_line(&mut ready).unwrap();
+    assert_eq!(ready.trim(), "ready");
+
+    let file = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open(repo.join(".git/krok-config.lock"))
+        .unwrap();
+    let mut lock = fd_lock::RwLock::new(file);
+    let blocked = lock.try_write().err().map(|err| err.kind());
+    let mut add = Command::new(krok_bin())
+        .args(["add", "pre-commit", "echo new"])
+        .current_dir(repo)
+        .spawn()
+        .expect("start concurrent add");
+
+    // Closing stdin lets the editor save its snapshot.
+    drop(edit.stdin.take());
+    assert!(edit.wait().unwrap().success());
+    assert!(add.wait().unwrap().success());
+    assert_eq!(blocked, Some(ErrorKind::WouldBlock));
+    let config = std::fs::read_to_string(repo.join(".git/krok-config.yml")).unwrap();
+    assert!(
+        config.contains("echo edited") && config.contains("echo new"),
+        "{config}"
+    );
+}
+
+#[test]
 fn config_edit_invokes_git_editor() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();

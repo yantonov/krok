@@ -31,7 +31,7 @@ Each `krok add` checks the wrapper before registering the command. It can restor
 
 Jobs are stored in `.git/krok-config.yml`, which you can inspect or edit directly. Throughout this guide, `.git` stands for the common Git directory reported by `git rev-parse --git-common-dir`. Linked worktrees share the same config and wrappers. A submodule has its own config and wrappers, even when its `.git` is a file pointing elsewhere.
 
-Concurrent `add` and `recover` commands wait for each other, including across linked worktrees. They use an OS lock on `.git/krok-config.lock`. The file stays in place after the process exits and the OS releases the lock. Avoid editing the config manually while either command is running.
+Concurrent `add`, `recover` and `config edit` commands wait for each other, including across linked worktrees. They use an OS lock on `.git/krok-config.lock`. The file stays in place after the process exits and the OS releases the lock. Avoid editing the config manually while any of these commands is running.
 
 ---
 
@@ -156,6 +156,8 @@ krok config edit
 ```
 
 Opens `.git/krok-config.yml` in the editor reported by `git var GIT_EDITOR` (which respects `$GIT_EDITOR`, `core.editor`, `$VISUAL`, `$EDITOR`, in that order). Must be run from the repository root. Errors out if no config file exists — use `krok add` first.
+
+The lock lasts until the editor process exits. If your editor opens a separate window and returns immediately, configure it to wait for the file to close (for example, `GIT_EDITOR="code --wait" krok config edit`).
 
 ### config path
 

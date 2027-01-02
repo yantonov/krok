@@ -3,7 +3,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use crate::config::config_path;
+use crate::config::{config_path, open_config_lock};
 use crate::git::{self, Repository};
 use crate::logger::Logger;
 use crate::shell::shell_path;
@@ -39,6 +39,8 @@ pub fn path(logger: &dyn Logger) -> Result<()> {
 
 pub fn edit(logger: &dyn Logger) -> Result<()> {
     let repo = ensure_repo_root()?;
+    let mut lock = open_config_lock(&repo.git_dir)?;
+    let _guard = lock.write().context("failed to lock krok config")?;
     let path = config_path(&repo.git_dir);
     if !path.exists() {
         bail!(
