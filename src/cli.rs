@@ -1,3 +1,4 @@
+use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Parser, Subcommand};
 
 // The commit is baked in by build.rs, so --version names the exact source the
@@ -57,5 +58,17 @@ pub enum ConfigAction {
 }
 
 pub fn parse() -> Commands {
-    Cli::parse().command
+    let cli = Cli::try_parse().unwrap_or_else(|mut error| {
+        if error.kind() == ErrorKind::UnknownArgument
+            && std::env::args_os().nth(1).as_deref() == Some("add".as_ref())
+            && matches!(error.get(ContextKind::InvalidArg), Some(ContextValue::String(arg)) if !arg.starts_with('-'))
+        {
+            error.insert(
+                ContextKind::Suggested,
+                ContextValue::StyledStrs(vec!["quote the entire command, e.g. krok add pre-commit 'cargo test'".into()]),
+            );
+        }
+        error.exit()
+    });
+    cli.command
 }

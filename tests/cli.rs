@@ -417,6 +417,11 @@ fn add_rejects_split_commands_before_installing() {
         .expect("run krok add");
 
     assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("quote") && stderr.contains("krok add pre-commit 'cargo test'"),
+        "{stderr}"
+    );
     assert!(!repo.join(".git/hooks/pre-commit").exists());
     assert!(!repo.join(".git/krok-config.yml").exists());
 }
