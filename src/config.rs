@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 use std::io::Write;
+#[cfg(unix)]
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -92,21 +94,41 @@ fn save_config_bytes(git_dir: &Path, content: &[u8]) -> Result<()> {
         std::process::id()
     ));
 
-    let mut file = std::fs::File::create_new(&temporary).with_context(|| {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    let mode = match std::fs::metadata(&path) {
+        Ok(metadata) => {
+            // Keep the temporary file private until its contents are complete.
+            options.mode(0o600);
+            Some(metadata.permissions().mode() & 0o777)
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => {
+            return Err(err).with_context(|| format!("failed to inspect {}", path.display()));
+        }
+    };
+
+    let mut file = options.open(&temporary).with_context(|| {
         format!(
             "failed to create temporary config at {}",
             temporary.display()
         )
     })?;
-    let written = file.write_all(content);
-    drop(file);
-
-    let result = written
-        .with_context(|| format!("failed to write config at {}", temporary.display()))
-        .and_then(|_| {
-            std::fs::rename(&temporary, &path)
-                .with_context(|| format!("failed to replace config at {}", path.display()))
-        });
+    let result = (|| {
+        file.write_all(content)
+            .with_context(|| format!("failed to write config at {}", temporary.display()))?;
+        #[cfg(unix)]
+        if let Some(mode) = mode {
+            file.set_permissions(std::fs::Permissions::from_mode(mode))
+                .with_context(|| {
+                    format!("failed to preserve permissions for {}", path.display())
+                })?;
+        }
+        drop(file);
+        std::fs::rename(&temporary, &path)
+            .with_context(|| format!("failed to replace config at {}", path.display()))
+    })();
     if result.is_err() {
         let _ = std::fs::remove_file(&temporary);
     }

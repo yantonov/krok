@@ -104,6 +104,8 @@ fn publish_wrapper(
 mod tests {
     use super::*;
     use crate::config::config_path;
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
     use tempfile::TempDir;
 
     #[test]
@@ -118,6 +120,8 @@ mod tests {
         for original in [None, Some("# keep this comment\nhooks: {}\n")] {
             if let Some(content) = original {
                 fs::write(&path, content).unwrap();
+                #[cfg(unix)]
+                fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
             }
             let mut file = ConfigFile::load(git_dir).unwrap();
             file.config.hooks.insert("pre-commit".into(), vec![]);
@@ -125,6 +129,13 @@ mod tests {
             let error = publish_wrapper(git_dir, &temporary, &hook, Some(&file)).unwrap_err();
             assert!(error.to_string().contains("failed to install"), "{error}");
             assert_eq!(fs::read_to_string(&path).ok().as_deref(), original);
+            #[cfg(unix)]
+            if original.is_some() {
+                assert_eq!(
+                    fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                    0o600
+                );
+            }
             assert_eq!(fs::read_dir(&hooks).unwrap().count(), 1);
         }
     }

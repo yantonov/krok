@@ -1332,6 +1332,34 @@ fn recover_preserves_hook_mentioning_marker_outside_header() {
 
 #[cfg(unix)]
 #[test]
+fn config_updates_preserve_permissions_across_different_umasks() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path();
+    git_init(repo);
+    let path = repo.join(".git/krok-config.yml");
+    let add = |mask: &str, cmd: &str| {
+        let output = Command::new("sh")
+            .args(["-c", r#"umask "$0" && exec "$@""#, mask])
+            .arg(krok_bin())
+            .args(["add", "pre-commit", cmd])
+            .current_dir(repo)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777
+    };
+
+    assert_eq!(add("077", "echo first"), 0o600);
+    assert_eq!(add("022", "echo second"), 0o600);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    assert_eq!(add("077", "echo third"), 0o640);
+}
+
+#[cfg(unix)]
+#[test]
 fn failed_config_write_leaves_no_partial_file() {
     let tmp = TempDir::new().unwrap();
     let repo = tmp.path();
