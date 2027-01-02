@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 
 use crate::config::Job;
 use crate::env::GIT_DIR_VAR;
@@ -24,16 +24,22 @@ pub fn expected_wrapper(hook_name: &str) -> String {
 }
 
 pub fn wrapper_status(hook_path: &Path, hook_name: &str) -> Result<WrapperStatus> {
-    let content = match fs::read(hook_path) {
-        Ok(content) => content,
+    match fs::symlink_metadata(hook_path) {
+        Ok(metadata) if metadata.is_symlink() => bail!(
+            "refusing to modify hook '{}' because it is a symlink. Resolve the symlink manually before retrying.",
+            hook_path.display()
+        ),
+        Ok(_) => {}
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             return Ok(WrapperStatus::Missing);
         }
         Err(err) => {
             return Err(err)
-                .with_context(|| format!("failed to read hook at {}", hook_path.display()));
+                .with_context(|| format!("failed to inspect hook at {}", hook_path.display()));
         }
-    };
+    }
+    let content = fs::read(hook_path)
+        .with_context(|| format!("failed to read hook at {}", hook_path.display()))?;
     if content == expected_wrapper(hook_name).as_bytes() {
         return Ok(WrapperStatus::Aligned);
     }

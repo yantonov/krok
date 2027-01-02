@@ -928,6 +928,56 @@ fn recover_replaces_drifted_krok_wrapper() {
     assert!(stdout.contains("replaced outdated"), "stdout: {stdout}");
 }
 
+#[cfg(unix)]
+#[test]
+fn add_and_recover_refuse_symlink_hooks() {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    for args in [
+        &["add", "pre-commit", "echo new"][..],
+        &["recover", "pre-commit"],
+    ] {
+        for dangling in [false, true] {
+            let tmp = TempDir::new().expect("tempdir");
+            let repo = tmp.path();
+            git_init(repo);
+            let hook = repo.join(".git/hooks/pre-commit");
+            let target = repo.join("shared-hook");
+            let config = repo.join(".git/krok-config.yml");
+            if args[0] == "recover" {
+                run_krok(repo, &["add", "pre-commit", "echo old"]);
+                fs::remove_file(&hook).expect("remove wrapper");
+            }
+            let before = fs::read(&config).ok();
+            if !dangling {
+                fs::write(&target, "echo shared").expect("write target");
+            }
+            symlink(&target, &hook).expect("link hook");
+
+            let output = Command::new(krok_bin())
+                .args(args)
+                .current_dir(repo)
+                .output()
+                .expect("run krok");
+            assert!(!output.status.success(), "{args:?}, dangling={dangling}");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                stderr.contains("symlink") && stderr.contains("pre-commit"),
+                "{stderr}"
+            );
+            assert_eq!(fs::read_link(&hook).expect("read link"), target);
+            if dangling {
+                assert!(!target.exists());
+            } else {
+                assert_eq!(fs::read(&target).expect("read target"), b"echo shared");
+            }
+            assert_eq!(fs::read(&config).ok(), before);
+            assert!(!repo.join(".git/krok/pre-commit/existing").exists());
+        }
+    }
+}
+
 #[test]
 fn add_preserves_non_utf8_hook() {
     let tmp = TempDir::new().expect("tempdir");
