@@ -95,7 +95,7 @@ krok add [--force|-f] <hook-name> <command> [args...]
 Appends a new job to the named hook's job list. On the first `add` for a hook, krok also installs the wrapper script at `.git/hooks/<hook-name>`; subsequent calls only update `.git/krok-config.yml`.
 
 - `<hook-name>` is validated against the list of built-in git hook names from [`githooks(5)`](https://git-scm.com/docs/githooks). Pass `--force` (`-f`) to skip the check — useful when working with a git fork or with a hook newer than the krok release you have installed.
-- The job key is derived from the command (ASCII alphanumeric characters, spaces replaced with `-`).
+- The job key is derived from the command by joining runs of ASCII letters and digits with `-`. The key `existing-hook` is reserved for preserved hooks, so a command such as `./existing-hook` gets `existing-hook-2`.
 - Registering a command already registered for that hook changes nothing: krok says so, leaves the config as it is, and succeeds, so a script that bootstraps a checkout can be re-run. A different command that happens to derive the same key is numbered rather than refused.
 - Both `add` and `recover` refuse to modify a hook that is a symlink, even if its target is missing. Resolve the symlink manually before retrying.
 - If a non-krok hook script already exists at `.git/hooks/<hook-name>`, it is preserved at `.git/krok/<hook-name>/existing` and registered as the first job so it continues to run. If the backup path is already occupied, both `add` and `recover` stop and identify the two files. Resolve the conflict manually before retrying.

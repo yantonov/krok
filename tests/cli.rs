@@ -252,6 +252,28 @@ fn add_appends_multiple_jobs_to_same_hook() {
 }
 
 #[test]
+fn user_scripts_skip_the_reserved_existing_hook_key() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+
+    for script in ["existing-hook", "existing_hook"] {
+        write_script(&repo.join(script), &format!("echo ran > {script}.ran"));
+        run_krok(repo, &["add", "pre-commit", &format!("./{script}")]);
+    }
+
+    run_krok(repo, &["run", "pre-commit"]);
+    assert!(repo.join("existing-hook.ran").exists());
+    assert!(repo.join("existing_hook.ran").exists());
+
+    let config = std::fs::read_to_string(repo.join(".git/krok-config.yml")).expect("read config");
+    let value: yaml_serde::Value = yaml_serde::from_str(&config).expect("parse yaml");
+    let jobs = &value["hooks"]["pre-commit"];
+    assert_eq!(jobs[0]["key"].as_str(), Some("existing-hook-2"));
+    assert_eq!(jobs[1]["key"].as_str(), Some("existing-hook-3"));
+}
+
+#[test]
 fn two_commands_that_derive_one_key_both_register() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();

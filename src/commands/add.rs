@@ -5,6 +5,7 @@ use crate::config::{Job, load_config, open_config_lock, save_config};
 use crate::git;
 use crate::hooks;
 use crate::logger::Logger;
+use crate::wrapper::EXISTING_HOOK_KEY;
 
 pub fn run(logger: &dyn Logger, hook_name: &str, args: &[String], force: bool) -> Result<()> {
     if args.is_empty() {
@@ -55,7 +56,9 @@ pub fn run(logger: &dyn Logger, hook_name: &str, args: &[String], force: bool) -
 /// `cargo clippy -- -D warnings` and `cargo clippy -D warnings` derive the same
 /// key. Both are jobs worth having, so the second is numbered, not refused.
 fn unique_key(derived: &str, jobs: &[Job]) -> String {
-    let taken = |candidate: &str| jobs.iter().any(|job| job.key == candidate);
+    let taken = |candidate: &str| {
+        candidate == EXISTING_HOOK_KEY || jobs.iter().any(|job| job.key == candidate)
+    };
 
     if !taken(derived) {
         return derived.to_string();
