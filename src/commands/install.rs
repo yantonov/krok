@@ -1,5 +1,4 @@
 use std::fs;
-use std::path::Path;
 
 use anyhow::{Context, Result};
 
@@ -18,17 +17,15 @@ pub fn ensure_installed(logger: &dyn Logger, repo: &Repository, hook_name: &str)
     let hook_path = hooks_dir.join(hook_name);
     let mut config = load_config(&repo.git_dir)?;
 
-    if is_fully_installed(&hook_path, repo, hook_name, &config) {
+    let status = wrapper_status(&hook_path, hook_name)?;
+    if is_fully_installed(&status, repo, hook_name, &config) {
         return Ok(());
     }
 
     let original = config.clone();
     let jobs = config.hooks.entry(hook_name.to_string()).or_default();
 
-    if matches!(
-        wrapper_status(&hook_path, hook_name),
-        WrapperStatus::DriftedForeign
-    ) {
+    if matches!(status, WrapperStatus::DriftedForeign) {
         preserve_foreign_hook(logger, &repo.git_dir, &hook_path, hook_name, jobs)?;
     }
 
@@ -47,12 +44,12 @@ pub fn ensure_installed(logger: &dyn Logger, repo: &Repository, hook_name: &str)
 }
 
 fn is_fully_installed(
-    hook_path: &Path,
+    status: &WrapperStatus,
     repo: &Repository,
     hook_name: &str,
     config: &Config,
 ) -> bool {
-    if !matches!(wrapper_status(hook_path, hook_name), WrapperStatus::Aligned) {
+    if !matches!(status, WrapperStatus::Aligned) {
         return false;
     }
     let Some(jobs) = config.hooks.get(hook_name) else {

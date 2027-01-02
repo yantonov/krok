@@ -24,7 +24,7 @@ pub fn run(logger: &dyn Logger, hook_name: &str, force: bool) -> Result<()> {
     std::fs::create_dir_all(hooks_dir).context("failed to create hooks directory")?;
     let hook_path = hooks_dir.join(hook_name);
 
-    match wrapper_status(&hook_path, hook_name) {
+    match wrapper_status(&hook_path, hook_name)? {
         WrapperStatus::Aligned => {
             logger.info(&format!("hook '{}' is up to date", hook_name));
         }

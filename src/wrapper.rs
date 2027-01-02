@@ -23,16 +23,31 @@ pub fn expected_wrapper(hook_name: &str) -> String {
     format!("#!/usr/bin/env sh\n# {KROK_MARKER}\nexec krok run {hook_name} \"$@\"\n")
 }
 
-pub fn wrapper_status(hook_path: &Path, hook_name: &str) -> WrapperStatus {
-    let Ok(content) = fs::read_to_string(hook_path) else {
-        return WrapperStatus::Missing;
+pub fn wrapper_status(hook_path: &Path, hook_name: &str) -> Result<WrapperStatus> {
+    let content = match fs::read(hook_path) {
+        Ok(content) => content,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(WrapperStatus::Missing);
+        }
+        Err(err) => {
+            return Err(err)
+                .with_context(|| format!("failed to read hook at {}", hook_path.display()));
+        }
     };
-    if content == expected_wrapper(hook_name) {
-        WrapperStatus::Aligned
-    } else if content.contains(KROK_MARKER) {
-        WrapperStatus::DriftedKrok
+    if content == expected_wrapper(hook_name).as_bytes() {
+        return Ok(WrapperStatus::Aligned);
+    }
+
+    // Older wrappers can have a different shebang and a suffix on the marker line.
+    let mut lines = content.split(|&byte| byte == b'\n');
+    if content.starts_with(b"#!")
+        && lines
+            .nth(1)
+            .is_some_and(|line| line.starts_with(format!("# {KROK_MARKER}").as_bytes()))
+    {
+        Ok(WrapperStatus::DriftedKrok)
     } else {
-        WrapperStatus::DriftedForeign
+        Ok(WrapperStatus::DriftedForeign)
     }
 }
 
@@ -154,8 +169,15 @@ mod tests {
     #[test]
     fn a_file_that_is_not_there_is_missing_rather_than_foreign() {
         let tmp = TempDir::new().expect("tempdir");
-        let status = wrapper_status(&tmp.path().join("pre-commit"), "pre-commit");
+        let status =
+            wrapper_status(&tmp.path().join("pre-commit"), "pre-commit").expect("read hook");
         assert!(matches!(status, WrapperStatus::Missing));
+    }
+
+    #[test]
+    fn a_directory_at_the_hook_path_is_a_read_error() {
+        let tmp = TempDir::new().expect("tempdir");
+        assert!(wrapper_status(tmp.path(), "pre-commit").is_err());
     }
 
     #[test]
@@ -164,7 +186,7 @@ mod tests {
         let path = tmp.path().join("pre-commit");
         fs::write(&path, expected_wrapper("pre-commit")).expect("write");
         assert!(matches!(
-            wrapper_status(&path, "pre-commit"),
+            wrapper_status(&path, "pre-commit").expect("read hook"),
             WrapperStatus::Aligned
         ));
     }
@@ -182,13 +204,13 @@ mod tests {
         )
         .expect("write");
         assert!(matches!(
-            wrapper_status(&path, "pre-commit"),
+            wrapper_status(&path, "pre-commit").expect("read hook"),
             WrapperStatus::DriftedKrok
         ));
 
         fs::write(&path, "#!/bin/sh\necho mine\n").expect("write");
         assert!(matches!(
-            wrapper_status(&path, "pre-commit"),
+            wrapper_status(&path, "pre-commit").expect("read hook"),
             WrapperStatus::DriftedForeign
         ));
     }
@@ -201,7 +223,7 @@ mod tests {
         let path = tmp.path().join("pre-push");
         fs::write(&path, expected_wrapper("pre-commit")).expect("write");
         assert!(matches!(
-            wrapper_status(&path, "pre-push"),
+            wrapper_status(&path, "pre-push").expect("read hook"),
             WrapperStatus::DriftedKrok
         ));
     }

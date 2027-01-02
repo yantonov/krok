@@ -929,6 +929,35 @@ fn recover_replaces_drifted_krok_wrapper() {
 }
 
 #[test]
+fn add_preserves_non_utf8_hook() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+    let foreign = b"#!/bin/sh\n# \xff\nexit 0\n";
+    std::fs::write(repo.join(".git/hooks/pre-commit"), foreign).expect("write hook");
+
+    run_krok(repo, &["add", "pre-commit", "echo hi"]);
+
+    let saved = std::fs::read(repo.join(".git/krok/pre-commit/existing")).expect("read backup");
+    assert_eq!(saved, foreign);
+}
+
+#[test]
+fn recover_preserves_hook_mentioning_marker_outside_header() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+    run_krok(repo, &["add", "pre-commit", "echo hi"]);
+    let foreign = b"#!/bin/sh\necho hello\n# git hook manager wrapper\n";
+    std::fs::write(repo.join(".git/hooks/pre-commit"), foreign).expect("write hook");
+
+    run_krok(repo, &["recover", "pre-commit"]);
+
+    let saved = std::fs::read(repo.join(".git/krok/pre-commit/existing")).expect("read backup");
+    assert_eq!(saved, foreign);
+}
+
+#[test]
 fn recover_preserves_foreign_hook() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();
