@@ -25,6 +25,9 @@ impl Config {
         for (hook, jobs) in &self.hooks {
             let mut keys = HashSet::new();
             for job in jobs {
+                if job.cmd.trim().is_empty() {
+                    bail!("empty command for job '{}' in hook '{hook}'", job.key);
+                }
                 if !keys.insert(&job.key) {
                     bail!("duplicate job key '{}' in hook '{hook}'", job.key);
                 }

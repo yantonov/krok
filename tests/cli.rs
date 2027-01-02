@@ -2040,6 +2040,14 @@ fn config_job_keys_must_be_unique_within_each_hook() {
 }
 
 #[test]
+fn config_rejects_empty_and_whitespace_only_commands() {
+    for cmd in ["''", "'   '", r#""\t\n""#] {
+        let config = format!("hooks:\n  pre-commit:\n  - key: check\n    cmd: {cmd}\n");
+        assert_invalid_config(&config, &["empty command", "check", "pre-commit"]);
+    }
+}
+
+#[test]
 fn config_edit_reports_invalid_yaml_and_keeps_the_edit() {
     let tmp = TempDir::new().unwrap();
     let repo = tmp.path();
