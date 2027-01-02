@@ -225,6 +225,8 @@ Each job starts at the root of the current working tree, even when you invoke `k
 
 ## Error handling
 
+Set `KROK_DEBUG=1` or `KROK_DEBUG=true` to print diagnostic messages to stderr. For example, `KROK_DEBUG=1 krok config show` prints the config path on stderr and the YAML on stdout.
+
 Jobs run **sequentially**. If any job exits with a non-zero code, `krok` stops immediately and prints:
 
 ```

@@ -17,7 +17,7 @@ impl StdLogger {
 impl Logger for StdLogger {
     fn debug(&self, msg: &str) {
         if self.verbose {
-            println!("{msg}");
+            eprintln!("{msg}");
         }
     }
 

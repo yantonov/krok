@@ -499,7 +499,7 @@ fn info_silent_without_krok_debug() {
 }
 
 #[test]
-fn info_visible_with_krok_debug() {
+fn debug_output_goes_to_stderr() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();
     git_init(repo);
@@ -517,11 +517,9 @@ fn info_visible_with_krok_debug() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains("added job"),
-        "expected 'added job' line with KROK_DEBUG=1, got: {stdout}"
-    );
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("added job"), "{stderr}");
 }
 
 #[test]
@@ -1664,7 +1662,7 @@ fn config_show_outputs_config_file_content() {
     let output = Command::new(krok_bin())
         .args(["config", "show"])
         .current_dir(repo)
-        .env_remove("KROK_DEBUG")
+        .env("KROK_DEBUG", "true")
         .output()
         .expect("failed to execute krok");
     assert!(
