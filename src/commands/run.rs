@@ -50,13 +50,12 @@ pub fn run(logger: &dyn Logger, hook_name: &str, hook_args: &[String]) -> Result
     for job in jobs {
         logger.debug(&format!("[krok] running '{}': {}", job.key, job.cmd));
 
-        let cmd = legacy_preserved_cmd(job, &repo.hooks_dir).unwrap_or_else(|| job.cmd.clone());
-
-        // A YAML literal block can end in a newline, making "$@" a separate command.
-        let cmd = cmd.trim_end_matches(['\r', '\n']);
-        let script = format!("{cmd} \"$@\"");
-
-        let mut command = shell_command(shell, &script, hook_name, hook_args);
+        let legacy = legacy_preserved_cmd(job, &repo.hooks_dir);
+        let script = legacy
+            .as_deref()
+            .unwrap_or(&job.cmd)
+            .trim_end_matches("\r\n");
+        let mut command = shell_command(shell, script, hook_name, hook_args);
         command
             // Where git itself fires hooks from.
             .current_dir(&repo.root)
@@ -97,21 +96,16 @@ pub fn run(logger: &dyn Logger, hook_name: &str, hook_args: &[String]) -> Result
     Ok(())
 }
 
-/// Configs written before the preserved hook named its own location through the
-/// environment hold it as a bare path relative to the hooks directory.
-///
-/// The one reserved key is read that way, and nothing else: a job of the user's
-/// own reaches the shell as written, which is what lets it be a relative path.
-///
-/// A cmd naming any variable already locates itself, whichever variable that is,
-/// so what marks one as old is naming none of them. Testing for the hooks
-/// directory variable alone would rewrite the one written against the git
-/// directory, and paste a hooks directory in front of an absolute path.
+// Older preserved jobs stored just the executable path, either relative to
+// the hooks directory or rooted at one of the exported directory variables.
 fn legacy_preserved_cmd(job: &Job, hooks_dir: &Path) -> Option<String> {
-    if job.key != EXISTING_HOOK_KEY || job.cmd.contains('$') {
+    if job.key != EXISTING_HOOK_KEY || job.cmd.ends_with(r#" "$@""#) {
         return None;
     }
-    Some(format!("\"{}/{}\"", shell_path(hooks_dir), job.cmd))
+    if job.cmd.contains('$') {
+        return Some(format!("{} \"$@\"", job.cmd));
+    }
+    Some(format!("\"{}/{}\" \"$@\"", shell_path(hooks_dir), job.cmd))
 }
 
 #[cfg(test)]
@@ -134,7 +128,7 @@ mod tests {
         );
         assert_eq!(
             cmd.as_deref(),
-            Some("\"/repo/.git/hooks/pre-commit-hooks/existing-pre-commit\"")
+            Some("\"/repo/.git/hooks/pre-commit-hooks/existing-pre-commit\" \"$@\"")
         );
     }
 
@@ -147,16 +141,17 @@ mod tests {
         );
     }
 
-    // The shape in between: written by the krok that named the hooks directory,
-    // whose file is still there to be found. Rewriting it would paste one hooks
-    // directory in front of another.
     #[test]
-    fn the_reserved_key_naming_the_hooks_directory_is_left_alone() {
-        let cmd = format!("\"${HOOKS_DIR_VAR}/pre-commit-hooks/existing-pre-commit\"");
-        assert_eq!(
-            legacy_preserved_cmd(&job(EXISTING_HOOK_KEY, &cmd), Path::new("/hooks")),
-            None
-        );
+    fn older_preserved_paths_still_forward_arguments() {
+        for cmd in [
+            format!("\"${HOOKS_DIR_VAR}/pre-commit-hooks/existing-pre-commit\""),
+            format!("\"${GIT_DIR_VAR}/krok/pre-commit/existing\""),
+        ] {
+            assert_eq!(
+                legacy_preserved_cmd(&job(EXISTING_HOOK_KEY, &cmd), Path::new("/hooks")),
+                Some(format!("{cmd} \"$@\""))
+            );
+        }
     }
 
     // The whole point of the fix this replaced: a job of the user's own is never

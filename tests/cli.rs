@@ -259,7 +259,11 @@ fn trailing_newlines_keep_hook_arguments_on_the_command() {
     git_init(repo);
     run_krok(
         repo,
-        &["add", "commit-msg", "printf '[%s]' > captured\r\n\r\n"],
+        &[
+            "add",
+            "commit-msg",
+            "printf '[%s]' \"$1\" > captured\r\n\r\n",
+        ],
     );
     run_krok(repo, &["run", "commit-msg", "message file"]);
     let captured = std::fs::read_to_string(repo.join("captured")).expect("read argument");
@@ -575,27 +579,56 @@ fn add_preserves_existing_non_krok_hook() {
 }
 
 #[test]
-fn run_forwards_hook_args_to_jobs() {
+fn run_does_not_append_hook_arguments_to_user_jobs() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();
     git_init(repo);
+    run_krok(repo, &["add", "commit-msg", "echo fixed > captured"]);
+    run_krok(repo, &["run", "commit-msg", "message file"]);
+    assert_eq!(
+        std::fs::read_to_string(repo.join("captured"))
+            .unwrap()
+            .trim(),
+        "fixed"
+    );
+}
 
-    let captured = repo.join("captured.txt");
-    let captured_str = fwd_slash(&captured);
-
-    // Stored cmd: "echo > /path/captured.txt". At run time, hook_args are appended,
-    // so sh sees `echo > /path/captured.txt passed-arg` and writes "passed-arg" to the file.
+#[test]
+fn compound_commands_can_select_a_hook_argument() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
     run_krok(
         repo,
-        &["add", "pre-commit", &format!("echo > {captured_str}")],
+        &[
+            "add",
+            "pre-push",
+            r#"if test "$1" = origin; then echo "$2" > captured; fi"#,
+        ],
     );
+    run_krok(repo, &["run", "pre-push", "origin", "remote path"]);
+    assert_eq!(
+        std::fs::read_to_string(repo.join("captured"))
+            .unwrap()
+            .trim(),
+        "remote path"
+    );
+}
 
-    run_krok(repo, &["run", "pre-commit", "passed-arg"]);
-
-    let content = std::fs::read_to_string(&captured).expect("read captured file");
-    assert!(
-        content.contains("passed-arg"),
-        "hook arg not forwarded to job: {content}"
+#[test]
+fn preserved_hook_receives_all_arguments_once() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+    write_script(
+        &repo.join(".git/hooks/pre-push"),
+        r#"printf '[%s]' "$@" > captured"#,
+    );
+    run_krok(repo, &["add", "pre-push", "true"]);
+    run_krok(repo, &["run", "pre-push", "origin", "remote path"]);
+    assert_eq!(
+        std::fs::read_to_string(repo.join("captured")).unwrap(),
+        "[origin][remote path]"
     );
 }
 
@@ -780,7 +813,7 @@ fn preserved_foreign_hook_of_an_older_config_runs() {
     let config_path = repo.join(".git").join("krok-config.yml");
     let config = std::fs::read_to_string(&config_path).expect("read config");
     let legacy = config.replace(
-        "\"$KROK_GIT_DIR/krok/pre-commit/existing\"",
+        "\"$KROK_GIT_DIR/krok/pre-commit/existing\" \"$@\"",
         "pre-commit-hooks/existing-pre-commit",
     );
     assert_ne!(legacy, config, "the config to rewrite was not found");
@@ -834,7 +867,7 @@ fn run_forwards_a_hook_argument_holding_a_space_whole() {
         &[
             "add",
             "commit-msg",
-            &format!("./show.sh > {}", fwd_slash(&seen)),
+            &format!("./show.sh \"$@\" > {}", fwd_slash(&seen)),
         ],
     );
 
@@ -854,7 +887,7 @@ fn a_hook_argument_is_not_read_as_shell_syntax() {
     let repo = tmp.path();
     git_init(repo);
 
-    run_krok(repo, &["add", "commit-msg", "true"]);
+    run_krok(repo, &["add", "commit-msg", r#"true "$@""#]);
 
     run_krok(repo, &["run", "commit-msg", "; echo pwned > pwned.txt"]);
 

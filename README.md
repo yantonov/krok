@@ -92,7 +92,7 @@ krok --version
 krok add [--force|-f] <hook-name> <command>
 ```
 
-Pass the entire shell command as one non-empty string. If you previously used `krok add pre-commit cargo test`, change it to `krok add pre-commit 'cargo test'`. Existing configurations need no changes.
+Pass the entire shell command as one non-empty string. If you previously used `krok add pre-commit cargo test`, change it to `krok add pre-commit 'cargo test'`.
 
 A new command is appended to the named hook’s job list after the [wrapper check](#how-it-works).
 
@@ -110,7 +110,8 @@ A new command is appended to the named hook’s job list after the [wrapper chec
 krok add pre-commit 'cargo test'
 krok add pre-commit 'cargo clippy -- -D warnings'
 krok add pre-commit './check.sh "hello world"'
-krok add commit-msg ./scripts/check-message.sh
+krok add commit-msg './scripts/check-message.sh "$1"'
+krok add pre-push './scripts/check-push.sh "$@"'
 krok add --force custom-experimental-hook ./scripts/custom.sh
 ```
 
@@ -120,7 +121,7 @@ krok add --force custom-experimental-hook ./scripts/custom.sh
 krok run <hook-name> [hook-args...]
 ```
 
-Invoked by the wrapper script that git executes — you normally do not call this yourself. It loads the job list for `<hook-name>` from `.git/krok-config.yml` and runs each command sequentially, forwarding any arguments git passed to the hook.
+Invoked by the wrapper script that git executes — you normally do not call this yourself. It loads the job list for `<hook-name>` from `.git/krok-config.yml` and runs each command sequentially, making Git’s arguments available as [shell positional parameters](#run-mode).
 
 ### recover
 
@@ -201,10 +202,12 @@ Three variables are exported to every job:
 When git fires a hook, the wrapper at `.git/hooks/<hook-name>` invokes `krok run <hook-name> "$@"`, forwarding any arguments git passed. `krok` then reads `.git/krok-config.yml` and executes each job in order via:
 
 ```sh
-sh -c '<cmd> "$@"' <hook-name> <arguments git passed>
+sh -c '<cmd>' <hook-name> <arguments git passed>
 ```
 
-The arguments reach the job as positional parameters, so it can read them individually as `$1`, `$2`.
+The shell receives the hook name as `$0` and Git’s arguments as `$1`, `$2`, and so on. Use `"$1"` to pass the first argument to a command or `"$@"` to pass them all. Preserved hooks receive all arguments automatically.
+
+**Upgrading:** Earlier versions appended `"$@"` to every job. If a user-defined job relied on that behavior, use `krok config edit` to add `"$@"` to its command. For example, change `./check.sh` to `./check.sh "$@"` to keep forwarding all arguments.
 
 For `pre-push`, `pre-receive`, `post-receive`, `reference-transaction` and `post-rewrite` with multiple jobs, krok buffers Git’s standard input in memory and sends the full input to each job. Single jobs, terminal input and other hooks (including `proc-receive`) use inherited standard input.
 

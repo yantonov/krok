@@ -106,7 +106,7 @@ pub fn locate_preserved(git_dir: &Path, hooks_dir: &Path, hook_name: &str) -> Op
 ///
 /// Quoted, because the path of the repository may well contain a space.
 pub fn preserved_cmd(hook_name: &str) -> String {
-    format!("\"${GIT_DIR_VAR}/krok/{hook_name}/existing\"")
+    format!("\"${GIT_DIR_VAR}/krok/{hook_name}/existing\" \"$@\"")
 }
 
 pub fn preserve_foreign_hook(
@@ -285,7 +285,10 @@ mod tests {
     #[test]
     fn the_preserved_command_points_at_the_preserved_file() {
         let cmd = preserved_cmd("pre-commit");
-        assert_eq!(cmd, format!("\"${GIT_DIR_VAR}/krok/pre-commit/existing\""));
+        assert_eq!(
+            cmd,
+            format!("\"${GIT_DIR_VAR}/krok/pre-commit/existing\" \"$@\"")
+        );
 
         let tail = preserved_path(Path::new("git-dir"), "pre-commit");
         let tail = tail
