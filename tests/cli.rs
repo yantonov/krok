@@ -1317,6 +1317,23 @@ fn concurrent_adds_keep_every_job() {
     }
 }
 
+#[test]
+fn replacing_a_hook_leaves_other_links_to_the_original_intact() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path();
+    git_init(repo);
+    let hook = repo.join(".git/hooks/pre-commit");
+    write_script(&hook, "echo original");
+    let original = std::fs::read(&hook).unwrap();
+    let shared = repo.join("shared-hook");
+    std::fs::hard_link(&hook, &shared).unwrap();
+
+    run_krok(repo, &["add", "pre-commit", "true"]);
+
+    assert_eq!(std::fs::read(shared).unwrap(), original);
+    assert_ne!(std::fs::read(hook).unwrap(), original);
+}
+
 #[cfg(unix)]
 #[test]
 fn add_keeps_the_foreign_hook_when_saving_fails() {
@@ -1334,6 +1351,13 @@ fn recover_keeps_the_foreign_hook_when_saving_fails() {
 
 #[cfg(unix)]
 fn check_failed_preservation(args: &[&str], expected: &str) {
+    for blocked in ["krok-config.yml", "hooks/.krok+wrapper"] {
+        check_install_retry(args, expected, blocked);
+    }
+}
+
+#[cfg(unix)]
+fn check_install_retry(args: &[&str], expected: &str, blocked: &str) {
     use std::fs;
 
     let tmp = TempDir::new().expect("tempdir");
@@ -1349,20 +1373,16 @@ fn check_failed_preservation(args: &[&str], expected: &str) {
     let original = fs::read(&hook).unwrap();
     let before = fs::read(&config).ok();
 
-    // Block the temporary config path. exec keeps the shell's PID.
+    // Block the temporary path. exec keeps the shell's PID.
     let output = Command::new("sh")
-        .args([
-            "-c",
-            r#"mkdir .git/krok-config.yml.$$.tmp && exec "$@""#,
-            "sh",
-        ])
+        .args(["-c", r#"mkdir ".git/$0.$$.tmp" && exec "$@""#, blocked])
         .arg(krok_bin())
         .args(args)
         .current_dir(repo)
         .output()
         .expect("run krok");
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("failed to write config"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains(blocked));
     assert_eq!(fs::read(&hook).unwrap(), original);
     assert_eq!(fs::read(&config).ok(), before);
     assert!(!saved.exists());

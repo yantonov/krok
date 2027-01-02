@@ -46,8 +46,12 @@ pub fn load_config(git_dir: &Path) -> Result<Config> {
 }
 
 pub fn save_config(git_dir: &Path, config: &Config) -> Result<()> {
-    let path = config_path(git_dir);
     let content = yaml_serde::to_string(config).context("failed to serialize config")?;
+    save_config_bytes(git_dir, content.as_bytes())
+}
+
+pub fn save_config_bytes(git_dir: &Path, content: &[u8]) -> Result<()> {
+    let path = config_path(git_dir);
 
     let temporary = path.with_file_name(format!(
         "{}.{}.tmp",

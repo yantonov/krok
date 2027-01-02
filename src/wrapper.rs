@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -56,12 +57,29 @@ pub fn wrapper_status(hook_path: &Path, hook_name: &str) -> Result<WrapperStatus
     }
 }
 
-pub fn write_wrapper(hook_path: &Path, hook_name: &str) -> Result<()> {
-    let script = expected_wrapper(hook_name);
-    fs::write(hook_path, script)
-        .with_context(|| format!("failed to write hook script to {}", hook_path.display()))?;
-    set_executable(hook_path)?;
-    Ok(())
+pub fn stage_wrapper(hook_path: &Path, hook_name: &str) -> Result<PathBuf> {
+    let temporary = hook_path.with_file_name(format!(".krok+wrapper.{}.tmp", std::process::id()));
+    let mut file = fs::File::create_new(&temporary)
+        .with_context(|| format!("failed to create {}", temporary.display()))?;
+    let result = (|| {
+        file.write_all(expected_wrapper(hook_name).as_bytes())
+            .with_context(|| format!("failed to write {}", temporary.display()))?;
+        #[cfg(unix)]
+        if let Ok(metadata) = fs::metadata(hook_path) {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(
+                metadata.permissions().mode() & 0o777,
+            ))?;
+        }
+        set_executable(&temporary)?;
+        Ok(())
+    })();
+    drop(file);
+    if let Err(err) = result {
+        let _ = fs::remove_file(&temporary);
+        return Err(err);
+    }
+    Ok(temporary)
 }
 
 /// Where a foreign hook is kept once krok has taken over its file.
@@ -143,9 +161,14 @@ pub fn preserve_foreign_hook(
             return Err(err).with_context(|| format!("failed to create {}", saved_path.display()));
         }
     };
-    std::io::copy(&mut source, &mut saved)
-        .with_context(|| format!("failed to copy existing hook to {}", saved_path.display()))?;
-    set_executable(&saved_path)?;
+    let copied = std::io::copy(&mut source, &mut saved)
+        .with_context(|| format!("failed to copy existing hook to {}", saved_path.display()))
+        .and_then(|_| set_executable(&saved_path));
+    if let Err(err) = copied {
+        drop(saved);
+        let _ = fs::remove_file(&saved_path);
+        return Err(err);
+    }
 
     if !jobs.iter().any(|j| j.key == EXISTING_HOOK_KEY) {
         jobs.insert(
