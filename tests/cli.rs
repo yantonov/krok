@@ -1746,6 +1746,28 @@ mv snapshot "$1""#,
 }
 
 #[test]
+fn config_edit_passes_the_literal_config_path_after_editor_options() {
+    let tmp = TempDir::new().expect("tempdir");
+    let repo = tmp.path().join("repo $KROK_TEST_NAME");
+    std::fs::create_dir(&repo).unwrap();
+    git_init(&repo);
+    run_krok(&repo, &["add", "pre-commit", "echo hi"]);
+    write_script(
+        &repo.join("editor.sh"),
+        r#"test "$#" = 2 && test "$1" = --wait && test "$2" -ef .git/krok-config.yml"#,
+    );
+
+    let output = Command::new(krok_bin())
+        .args(["config", "edit"])
+        .current_dir(&repo)
+        .env("KROK_TEST_NAME", "expanded")
+        .env("GIT_EDITOR", "sh editor.sh --wait")
+        .output()
+        .expect("run config edit");
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
 fn config_edit_invokes_git_editor() {
     let tmp = TempDir::new().expect("tempdir");
     let repo = tmp.path();

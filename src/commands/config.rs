@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail};
 use crate::config::{config_path, open_config_lock};
 use crate::git::{self, Repository};
 use crate::logger::Logger;
-use crate::shell::shell_path;
+use crate::shell::{shell_command, shell_path};
 
 pub fn show(logger: &dyn Logger) -> Result<()> {
     let repo = ensure_repo_root()?;
@@ -51,11 +51,8 @@ pub fn edit(logger: &dyn Logger) -> Result<()> {
     let editor = git_editor(&repo.root)?;
     logger.debug(&format!("opening editor for {}", path.display()));
 
-    let path_str = shell_path(&path);
-    let cmd = format!("{} \"{}\"", editor, path_str);
-    let status = Command::new("sh")
-        .arg("-c")
-        .arg(&cmd)
+    let cmd = format!("{editor} \"$1\"");
+    let status = shell_command("sh", &cmd, "krok", &[shell_path(&path)])
         .current_dir(&repo.root)
         .status()
         .context("failed to spawn editor via sh")?;
