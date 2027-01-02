@@ -170,7 +170,7 @@ pub fn set_executable(path: &Path) -> Result<bool> {
         let mut perms = fs::metadata(path)
             .with_context(|| format!("failed to read metadata of {}", path.display()))?
             .permissions();
-        if perms.mode() & 0o111 == 0o111 {
+        if perms.mode() & 0o100 != 0 {
             return Ok(false);
         }
         perms.set_mode(perms.mode() | 0o111);

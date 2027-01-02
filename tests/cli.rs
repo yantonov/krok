@@ -968,13 +968,13 @@ fn add_ignores_core_hooks_path() {
 #[cfg(unix)]
 #[test]
 fn add_restores_execute_permissions() {
-    check_execute_permissions(&["add", "pre-commit", "echo hi"]);
+    check_execute_permissions(&["add", "pre-commit", "echo hi"], 0o640, 0o751);
 }
 
 #[cfg(unix)]
 #[test]
 fn recover_restores_execute_permissions() {
-    let stdout = check_execute_permissions(&["recover", "pre-commit"]);
+    let stdout = check_execute_permissions(&["recover", "pre-commit"], 0o640, 0o751);
     assert!(
         stdout.contains("restored execute permissions for 'pre-commit'"),
         "{stdout}"
@@ -982,7 +982,20 @@ fn recover_restores_execute_permissions() {
 }
 
 #[cfg(unix)]
-fn check_execute_permissions(args: &[&str]) -> String {
+#[test]
+fn add_preserves_owner_only_execute_permissions() {
+    check_execute_permissions(&["add", "pre-commit", "echo hi"], 0o700, 0o700);
+}
+
+#[cfg(unix)]
+#[test]
+fn recover_preserves_owner_only_execute_permissions() {
+    let stdout = check_execute_permissions(&["recover", "pre-commit"], 0o700, 0o700);
+    assert!(stdout.contains("up to date"), "{stdout}");
+}
+
+#[cfg(unix)]
+fn check_execute_permissions(args: &[&str], initial: u32, expected: u32) -> String {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::time::UNIX_EPOCH;
@@ -992,7 +1005,7 @@ fn check_execute_permissions(args: &[&str]) -> String {
     git_init(repo);
     run_krok(repo, &["add", "pre-commit", "echo hi"]);
     let wrapper = repo.join(".git/hooks/pre-commit");
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o640)).expect("disable hook");
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(initial)).expect("set hook mode");
     fs::File::open(&wrapper)
         .unwrap()
         .set_modified(UNIX_EPOCH)
@@ -1005,7 +1018,7 @@ fn check_execute_permissions(args: &[&str]) -> String {
         .expect("run krok");
     assert!(output.status.success(), "{output:?}");
     let metadata = fs::metadata(&wrapper).expect("wrapper metadata");
-    assert_eq!(metadata.permissions().mode() & 0o777, 0o751);
+    assert_eq!(metadata.permissions().mode() & 0o777, expected);
     assert_eq!(metadata.modified().unwrap(), UNIX_EPOCH);
     String::from_utf8(output.stdout).expect("stdout")
 }
